@@ -4,7 +4,7 @@ description: Authors and audits LLM system prompts, AI agent function-calling to
 license: MIT
 metadata:
   author: "floydous"
-  version: "2.1.0"
+  version: "2.1.1"
 ---
 
 # Agent System Authoring
@@ -17,17 +17,18 @@ Route directly to **Step 1** (system prompts), **Step 2** (tool schemas), **Step
 
 ### Step 1: Structure System Prompts & Boundaries
 1. **Minimize active rules (`R-SYS-01`, T2 + T5)**: Split multi-step workflows into focused phases rather than one overloaded rule dump; high concurrent rule counts degrade strict compliance and inflate reasoning tokens.
-2. **Isolate untrusted data (`R-SYS-03`, T3)**: Enforce `Platform > Developer > User > Tool/Untrusted Data`; wrap CRM tickets, PDFs, or web text in data delimiters and deny authority to imperatives inside them.
-3. **Place boundaries purposefully (`R-SYS-02`, T5)**: Put core invariants first, strict output rules near the end, and compact retrieved data in the middle (explicit boundary-vs-recall trade-off).
-4. **Use clean delimiters (`R-SYS-08`, T3)**: Default to flat Markdown `###` headers (or XML tags for Claude); never use literal `[A|B|C]` brackets when a single concrete value is expected.
-5. **Drop CoT & persona fluff (`R-SYS-07` T3, `R-SYS-06` T5)**: Omit `"think step by step"` on reasoning models and omit expert personas (`"Fields Medalist..."`) on accuracy tasks; specify objective criteria instead.
-6. **Start zero-shot (`R-SYS-09`, T5)**: Add minimal examples only when formatting needs them, aligned with all rules. Append a brief trailing reminder for demanding standard-model reasoning (`R-SYS-04`, T5).
-7. **State exclusions explicitly (`R-SYS-05`, T2)**: Write explicit `Do NOT use ...` bans (specifying whether plurals or hyphenated compounds like `consecutive-failure` are banned); never assume affirmative `"use X instead"` phrasing blocks unnamed words.
-8. For concrete hardening patterns and examples, read [references/system_instructions_guide.md](references/system_instructions_guide.md); starter: [assets/templates/system_prompt_template.md](assets/templates/system_prompt_template.md).
+2. **Keep shared artifacts portable & generalized (`Project convention`)**: Author repo instructions (`AGENTS.md`), system prompts, and server instructions for any clean clone or fresh session; omit local sibling repos, personal paths, and one-off chat mix-ups, and generalize single-incident fixes to the underlying behavioral invariant.
+3. **Isolate untrusted data (`R-SYS-03`, T3)**: Enforce `Platform > Developer > User > Tool/Untrusted Data`; wrap CRM tickets, logs, PDFs, or web text in data delimiters and deny authority to imperatives inside them.
+4. **Place boundaries purposefully (`R-SYS-02`, T5)**: Put core invariants first, strict output rules near the end, and compact retrieved data in the middle (explicit boundary-vs-recall trade-off).
+5. **Use clean delimiters (`R-SYS-08`, T3)**: Default to flat Markdown `###` headers (or XML tags for Claude); never use literal `[A|B|C]` brackets when a single concrete value is expected.
+6. **Drop CoT & persona fluff (`R-SYS-07` T3, `R-SYS-06` T5)**: Omit `"think step by step"` on reasoning models and omit expert personas (`"Fields Medalist..."`) on accuracy tasks; specify objective criteria instead.
+7. **Start zero-shot (`R-SYS-09`, T5)**: Add minimal examples only when formatting needs them, aligned with all rules. Append a brief trailing reminder for demanding standard-model reasoning (`R-SYS-04`, T5).
+8. **State exclusions explicitly (`R-SYS-05`, T2)**: Write explicit `Do NOT use ...` bans for literal forbidden outputs or genuine recurring hazards (specifying whether plurals or hyphenated compounds like `consecutive-failure` are banned); never assume affirmative `"use X instead"` phrasing blocks unnamed words, and never enshrine one-off local chat corrections.
+9. For concrete hardening patterns and examples, read [references/system_instructions_guide.md](references/system_instructions_guide.md); starter: [assets/templates/system_prompt_template.md](assets/templates/system_prompt_template.md).
 
 ### Step 2: Author Multi-Provider Tool & Function Schemas
 1. **Name semantically in `snake_case` (`R-TOOL-01` T4, `R-TOOL-02` T5)**: Use clear `[verb]_[noun]` names (service-prefixed if multi-service), never opaque IDs.
-2. **Write neutral 3–4+ sentence descriptions (`R-TOOL-03` T3, `R-TOOL-04` T2)**: State purpose, positive triggers, sister-tool negative boundaries, parameters, and caveats; omit promotional superlatives (`"best"`, `"preferred"`).
+2. **Write neutral, contract-level descriptions (`R-TOOL-03` T3, `R-TOOL-04` T2)**: Write `3–4+` plain-prose sentences stating purpose, data contract (ordering, scope, freshness), positive triggers, parameters, and caveats; omit promotional superlatives (`"best"`, `"preferred"`). Generalize single-incident fixes into capability boundaries, write each tool's explicit negative redirect **on that tool itself** (`"Do NOT use this tool for ...; use <sister_tool> instead"` — never put `"Do NOT use <other_tool>"` inside a sibling tool), and keep server-level instructions as a brief role overview plus shared safety boundaries (e.g., treating retrieved external payloads as untrusted data) without repeating per-tool routing caveats.
 3. **Pair descriptions with provider-supported structural constraints (`R-TOOL-05` T2, `R-TOOL-10` T1)**: Put exact syntax examples, no-space separators (e.g., `"lat,lon"`), units (`cents`, `ms`), date-interval conventions (`[start, end)`), formulas, and bounds in parameter `description`s, AND add structural JSON Schema keywords where supported:
    - **OpenAI (`strict: true`)**: Encode `pattern`, `format`, `minimum`/`exclusiveMinimum`/`maximum`, and `minItems`/`maxItems`.
    - **Anthropic (`strict: true`)**: Use only simple `pattern`, `format`, and `minItems` (`0`/`1`); move `minimum`/`maximum`/`minLength`/`maxLength` to `description` + client validation (those trigger HTTP `400`).

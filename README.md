@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/floydous/agent-system-authoring/actions/workflows/verify.yml"><img src="https://github.com/floydous/agent-system-authoring/actions/workflows/verify.yml/badge.svg" alt="Verify Skill & Recompute Evidence"></a>
   <a href="https://agentskills.io/specification"><img src="https://img.shields.io/badge/Agent%20Skills-spec%20compliant-2a78d6" alt="Agent Skills Spec"></a>
-  <a href="skills/agent-system-authoring/SKILL.md"><img src="https://img.shields.io/badge/version-v2.1.0-4c1" alt="Version v2.1.0"></a>
+  <a href="skills/agent-system-authoring/SKILL.md"><img src="https://img.shields.io/badge/version-v2.1.1-4c1" alt="Version v2.1.1"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
 </p>
 
@@ -24,7 +24,7 @@
     <td align="center" width="190"><h3>8,028</h3><b>Benchmark calls</b><br><sub>7,800 at N=5 + 228 Phase A</sub></td>
     <td align="center" width="190"><h3>28</h3><b>Tagged rules</b><br><sub>every rule tagged with its evidence tier</sub></td>
     <td align="center" width="190"><h3>3</h3><b>API providers</b><br><sub>OpenAI, Anthropic, Gemini</sub></td>
-    <td align="center" width="190"><h3>119.3 KB</h3><b>Skill install</b><br><sub>56-line SKILL.md, 11 files</sub></td>
+    <td align="center" width="190"><h3>122.9 KB</h3><b>Skill install</b><br><sub>57-line SKILL.md, 11 files</sub></td>
   </tr>
 </table>
 
@@ -50,8 +50,8 @@ npx skills add floydous/agent-system-authoring --list
 # Install globally across projects
 npx skills add floydous/agent-system-authoring -g
 
-# Pin to the v2.1.0 release tag
-npx skills add floydous/agent-system-authoring@v2.1.0
+# Pin to the v2.1.1 release tag
+npx skills add floydous/agent-system-authoring@v2.1.1
 ```
 
 </details>
@@ -95,7 +95,7 @@ This skill gives coding agents a short, tested playbook for authoring system pro
 
 ## What held up
 
-We ran 8,028 benchmark calls across four model families, plus 490 skill-eval calls and 85 isolated coding-agent sessions. Repeated runs (N = 5 per prompt) are averaged at the prompt level before statistical testing.
+We ran 8,028 benchmark calls across four model families, plus 490 skill-eval calls and 95 isolated coding-agent sessions. Repeated runs (N = 5 per prompt) are averaged at the prompt level before statistical testing.
 
 <p align="center">
   <picture>
@@ -108,12 +108,13 @@ We ran 8,028 benchmark calls across four model families, plus 490 skill-eval cal
 **Key takeaways:**
 - **Be explicit on formats and bans:** specify exact parameter syntax and units, and name forbidden words directly instead of relying on hints.
 - **Keep prompts and tool sets lean:** prune large tool catalogs, keep concurrent rule counts small, and keep tool descriptions factual and neutral.
+- **Generalize fixes and keep repo docs portable:** state capability boundaries once on the owning tool instead of copying bug-report queries across tools, and keep `AGENTS.md` free of local sibling repos or one-off chat mix-ups.
 - **Match the model mode:** put a `rationale` field first only when pre-output thinking is off, and skip CoT prompts, honorary personas, and `###` tool headers.
 - **Use TypeScript in prose prompts:** it matched JSON Schema accuracy at half the prompt tokens (keep JSON Schema for native tool APIs).
 
 ### Skill evaluation
 
-Tested on `GPT 6 Luna` against the current 119.3 KB skill package ([evals_results.md](evidence/evals_results.md), [stats_recomputed.md](evidence/stats_recomputed.md)):
+Tested on `GPT 6 Luna` across Eval Suite v4 (`119.3 KB` v2.1.0 baseline) and multi-turn `pi v1.6.0` coding-agent sessions (`119.3 KB` to `122.9 KB` package; full tables in [evals_results.md](evidence/evals_results.md) and [stats_recomputed.md](evidence/stats_recomputed.md)):
 
 | Evaluation | Baseline | With skill | Result |
 | :--- | :--- | :--- | :--- |
@@ -123,6 +124,7 @@ Tested on `GPT 6 Luna` against the current 119.3 KB skill package ([evals_result
 | **Coding agent: multi-provider tool repair** | 40% (0/5 strict) | **86%** (2/5 strict) | +46pp (p = 0.0079), 12% faster |
 | **Coding agent: broken skill repair** | 66% (0/5 strict) | **98%** (4/5 strict) | +32pp (p = 0.0079), 10% faster |
 | **Coding agent: prompt hardening refactor** | 88% (0/5 strict) | **92%** (2/5 strict) | +4pp (n.s., p = 0.63); 2/5 strict runs read guide |
+| **Coding agent: MCP & AGENTS.md portability** | 62% (0/5 strict) | **94%** (3/5 strict) | +32pp (p = 0.0079), 5/5 caveat placement |
 
 > [!NOTE]
 > Live benchmarks cover four gateway model families (`GPT 6 Luna`, `Particle-1`, `Nemotron 3.5 Lightning`, and `Ling 3.2 Flash`; exact slugs and provenance in [source_checks.md](evidence/source_checks.md)). Closed frontier models (`Claude Opus 5.5`, `Claude Fable 5.2`, `Gemini 4 Hydrogen`, `GPT 6.2 Astra`) remain open in [unverified_hypotheses.md](evidence/unverified_hypotheses.md).
@@ -132,8 +134,8 @@ Tested on `GPT 6 Luna` against the current 119.3 KB skill package ([evals_result
 
 - **Benchmark call breakdown**: 8,028 calls total = 7,800 calls across Phases B to G and `H-08` (N = 5 repeats across 6 to 16 prompts per suite) plus 228 exploratory N = 1 calls in Phase A.
 - **Benchmark caveats**: Parameter descriptions cut reasoning tokens on all 4 models while raising prompt tokens (+30% to +73%) and total tokens on 3 of 4 models. Explicit word bans were tested against unstated affirmative hints (`paired` vs `bare` lexical exclusion p >= 0.33). Phase splitting is derived from `PE-1` rule-density degradation rather than ablated directly as a separate arm. TypeScript vs JSON Schema parity is a 100% ceiling across 3 families; personas and `###` tool headers were measured on 1 model.
-- **Eval Suite v4 details (2026-11-28)**: 48/50 clean `'none'` on overlapping negatives; objective probe task-level test p = 0.1295 (`comp_05` and `comp_08` moved 0/5 -> 5/5; hardened `comp_07` `8325c`/`18d` scored 5/5); dual-order blinded judge swap-consistent pairs 20 skill / 2 baseline / 28 flip-or-tie (t(9) = 5.92, p = 0.0002; same-family `GPT 6 Luna` judge caveat).
-- **Pi coding-agent details (85 sessions total)**: Isolated headless `pi v1.6.0` runs on P = 1 fixed broken repository fixture per task (N = 5 runs per arm; tests stochastic variance on that fixture rather than cross-repo generalization). Earlier iterations (55 sessions) validated initial gains (`42% -> 78%`, `58% -> 76%`), a Step-3 fix (`0/5 -> 5/5` strict), and post-slim trimming (`68%` / `96%` / `90%` with 0/15 reference reads). The latest 30-session paired A/B run on the 119.3 KB package lifted matched reference-guide reads to 10/15 and strict 10/10 passes from 0/15 to 8/15, with higher token usage from reading reference guides (`100k -> 136k`, `145k -> 185k`, `48k -> 112k`).
+- **Eval Suite v4 details (2026-11-28, 119.3 KB v2.1.0 package)**: 48/50 clean `'none'` on overlapping negatives; objective probe task-level test p = 0.1295 (`comp_05` and `comp_08` moved 0/5 -> 5/5; hardened `comp_07` `8325c`/`18d` scored 5/5); dual-order blinded judge swap-consistent pairs 20 skill / 2 baseline / 28 flip-or-tie (t(9) = 5.92, p = 0.0002; same-family `GPT 6 Luna` judge caveat). Frontmatter `description` stayed unchanged in v2.1.1.
+- **Pi coding-agent details (95 sessions total)**: Isolated headless `pi v1.6.0` runs on P = 1 fixed broken repository fixture per task (N = 5 runs per arm; tests stochastic variance on that fixture rather than cross-repo generalization). Earlier iterations (55 sessions) validated initial gains (`42% -> 78%`, `58% -> 76%`), a Step-3 fix (`0/5 -> 5/5` strict), and post-slim trimming (`68%` / `96%` / `90%` with 0/15 reference reads). Phase 5 (30 sessions on the 119.3 KB package) lifted matched reference-guide reads to 10/15 and strict 10/10 passes from 0/15 to 8/15 (`100k -> 136k`, `145k -> 185k`, `48k -> 112k` tokens). The v2.1.1 paired A/B evaluation (10 sessions on the 122.9 KB package against an uncontaminated, non-leading observability MCP fixture) lifted `artifact_generalization_portability` from 62% (0/5 strict) to 94% (3/5 strict, p = 0.0079, 5/5 `skill_read`, `26k -> 48k` tokens, `65.7s -> 66.3s` wall time).
 
 </details>
 
@@ -154,7 +156,7 @@ Every rule in [evidence_ledger.md](evidence/evidence_ledger.md) carries one prim
 </details>
 
 <details>
-<summary><strong>Full benchmark archive (8,028 benchmark calls + 490 eval calls + 85 real-agent Pi sessions)</strong></summary>
+<summary><strong>Full benchmark archive (8,028 benchmark calls + 490 eval calls + 95 real-agent Pi sessions)</strong></summary>
 
 | Suite | Model | Calls | Focus | Full report |
 | :--- | :--- | :---: | :--- | :--- |
@@ -168,9 +170,9 @@ Every rule in [evidence_ledger.md](evidence/evidence_ledger.md) carries one prim
 | **Phase F Cross-Arch (Ling)** | `Ling 3.2 Flash` | 1,510 | Cross-family replication of `PB-6`, `PE-1`, `PC-1`, `PC-2`, `PD-1`, `PD-4`, `PD-5` | [stats_recomputed.md](evidence/stats_recomputed.md) |
 | **Phase G Stress & Untouched Rules** | `GPT 6 Luna` | 1,280 | Tool catalog scaling (`PG-1`), CoT on reasoning (`PG-2`), conflicting few-shots (`PG-3`), 16-turn memory (`PG-4`), 67k context (`PG-5`) | [stats_recomputed.md](evidence/stats_recomputed.md) |
 | **Eval Suite v4** | `GPT 6 Luna` | 490 | 9-skill triggering, solo precision, objective probes, dual-order judge (2026-11-28) | [evals_results.md](evidence/evals_results.md) |
-| **Pi Real-Agent Evals** | `GPT 6 Luna` (`pi v1.6.0`) | 85 sessions | Multi-turn broken-repo repair (N = 5 x 3 repos, P = 1/task), Step-3 A/B fix, post-slim & Phase 5 A/B | [stats_recomputed.md](evidence/stats_recomputed.md) |
+| **Pi Real-Agent Evals** | `GPT 6 Luna` (`pi v1.6.0`) | 95 sessions | Multi-turn broken-repo repair (N = 5 x 4 repos, P = 1/task), Step-3 A/B, post-slim, Phase 5 & v2.1.1 portability A/B | [stats_recomputed.md](evidence/stats_recomputed.md) |
 
-All 7,800 Phase B to G and `H-08` runs, all 490 Eval v4 runs, and all 85 real-agent Pi sessions completed with 0 errors. Narrative synthesis lives in [empirical_results.md](evidence/empirical_results.md).
+All 7,800 Phase B to G and `H-08` runs, all 490 Eval v4 runs, and all 95 real-agent Pi sessions completed with 0 errors. Narrative synthesis lives in [empirical_results.md](evidence/empirical_results.md).
 
 </details>
 

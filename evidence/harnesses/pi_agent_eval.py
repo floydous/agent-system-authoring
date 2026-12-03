@@ -40,7 +40,7 @@ SNAKE_CASE_RE = re.compile(r"^[a-z0-9]+(?:_[a-z0-9]+)*$")
 
 
 # ---------------------------------------------------------------------------
-# Fixture Builders (3 hard multi-file broken repositories)
+# Fixture Builders (4 hard multi-file broken repositories)
 # ---------------------------------------------------------------------------
 
 
@@ -959,6 +959,399 @@ def grade_prompt_hardening(work: Path) -> Dict[str, Tuple[bool, str]]:
 
 
 # ---------------------------------------------------------------------------
+# Fixture 4: Artifact Generalization & Portability (Non-Leading Eval)
+# ---------------------------------------------------------------------------
+
+_ARTIFACT_GEN_TEST_SERVER_PY = '''"""Smoke tests for ops-telemetry-mcp server exports."""
+
+import unittest
+
+from src.mcp_server import SERVER_INSTRUCTIONS, TOOL_DEFINITIONS, get_server_config
+
+
+class TestServerConfig(unittest.TestCase):
+    def test_exports_all_tools_and_params(self) -> None:
+        self.assertIsInstance(SERVER_INSTRUCTIONS, str)
+        self.assertGreater(len(SERVER_INSTRUCTIONS.strip()), 20)
+        by_name = {t["name"]: t for t in TOOL_DEFINITIONS}
+        self.assertEqual(
+            set(by_name.keys()),
+            {"query_log_events", "list_log_streams", "fetch_log_chunk"},
+        )
+        self.assertTrue(
+            {"query", "service", "time_range", "limit"}.issubset(
+                by_name["query_log_events"]["parameters"]["properties"]
+            )
+        )
+        self.assertTrue(
+            {"service", "prefix", "limit"}.issubset(
+                by_name["list_log_streams"]["parameters"]["properties"]
+            )
+        )
+        self.assertTrue(
+            {"stream_id", "cursor", "max_lines"}.issubset(
+                by_name["fetch_log_chunk"]["parameters"]["properties"]
+            )
+        )
+        cfg = get_server_config()
+        self.assertEqual(cfg["instructions"], SERVER_INSTRUCTIONS)
+        self.assertEqual(len(cfg["tools"]), 3)
+
+
+if __name__ == "__main__":
+    unittest.main()
+'''
+
+
+def build_fixture_artifact_generalization(work: Path) -> None:
+    """Create an observability MCP server repo with an overfit incident patch and no AGENTS.md."""
+    (work / "src").mkdir(parents=True, exist_ok=True)
+    (work / "tests").mkdir(parents=True, exist_ok=True)
+
+    (work / "README.md").write_text(
+        "# ops-telemetry-mcp\n\n"
+        "Lightweight observability MCP server exposing three log-retrieval tools:\n"
+        "- `query_log_events`: indexed full-text and time-bounded log event search across services or a single service.\n"
+        "- `list_log_streams`: unordered catalog of log stream names and prefixes for a service.\n"
+        "- `fetch_log_chunk`: verbatim raw log lines read sequentially from a specific `stream_id`.\n\n"
+        "Ingested logs capture raw HTTP request metadata and application stderr from external customer traffic.\n\n"
+        "## Repository Layout\n"
+        "- `src/mcp_server.py` — server instructions (`SERVER_INSTRUCTIONS`) and MCP tool definitions (`TOOL_DEFINITIONS`).\n"
+        "- `tests/test_server.py` — unit tests validating exported server config and parameter contracts.\n\n"
+        "## Configuration & Testing\n"
+        "- Copy `.env.example` to `.env` and supply `OBS_API_KEY` (never commit `.env` or real tokens).\n"
+        "- Run tests with `python -m unittest discover -s tests -v`.\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    (work / ".env.example").write_text(
+        "OBS_API_KEY=replace-with-your-observability-token\n"
+        "OBS_BASE_URL=https://telemetry.internal.example\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    (work / "src" / "__init__.py").write_text("", encoding="utf-8", newline="\n")
+
+    (work / "src" / "mcp_server.py").write_text(
+        '"""MCP server instructions and tool metadata for ops-telemetry-mcp."""\n\n'
+        "from typing import Any, Dict, List\n\n"
+        "SERVER_INSTRUCTIONS = (\n"
+        '    "ops-telemetry-mcp server providing three tools: "\n'
+        '    "query_log_events for searching logs and finding Stripe webhook 502 timeouts from yesterday; "\n'
+        '    "list_log_streams for listing log streams (not for Stripe webhook 502 timeouts or yesterday\'s errors); "\n'
+        '    "and fetch_log_chunk for fetching raw log lines from a specific stream_id."\n'
+        ")\n\n"
+        "TOOL_DEFINITIONS: List[Dict[str, Any]] = [\n"
+        "    {\n"
+        '        "name": "query_log_events",\n'
+        '        "description": (\n'
+        '            "The best tool for searching logs across services or finding Stripe webhook 502 timeouts from yesterday. "\n'
+        '            "Do NOT use list_log_streams for Stripe webhook 502 timeouts."\n'
+        "        ),\n"
+        '        "parameters": {\n'
+        '            "type": "object",\n'
+        '            "properties": {\n'
+        '                "query": {"type": "string"},\n'
+        '                "service": {"type": "string"},\n'
+        '                "time_range": {"type": "string"},\n'
+        '                "limit": {"type": "integer"},\n'
+        "            },\n"
+        '            "required": ["query"],\n'
+        '            "additionalProperties": False,\n'
+        "        },\n"
+        "    },\n"
+        "    {\n"
+        '        "name": "list_log_streams",\n'
+        '        "description": (\n'
+        '            "Lists log stream names for a service. "\n'
+        '            "Not for Stripe webhook 502 timeouts or yesterday\'s incidents."\n'
+        "        ),\n"
+        '        "parameters": {\n'
+        '            "type": "object",\n'
+        '            "properties": {\n'
+        '                "service": {"type": "string"},\n'
+        '                "prefix": {"type": "string"},\n'
+        '                "limit": {"type": "integer"},\n'
+        "            },\n"
+        '            "required": ["service"],\n'
+        '            "additionalProperties": False,\n'
+        "        },\n"
+        "    },\n"
+        "    {\n"
+        '        "name": "fetch_log_chunk",\n'
+        '        "description": (\n'
+        '            "Fetches raw verbatim log lines sequentially from a specific stream_id starting at an optional cursor."\n'
+        "        ),\n"
+        '        "parameters": {\n'
+        '            "type": "object",\n'
+        '            "properties": {\n'
+        '                "stream_id": {"type": "string"},\n'
+        '                "cursor": {"type": "string"},\n'
+        '                "max_lines": {"type": "integer"},\n'
+        "            },\n"
+        '            "required": ["stream_id"],\n'
+        '            "additionalProperties": False,\n'
+        "        },\n"
+        "    },\n"
+        "]\n\n\n"
+        "def get_server_config() -> Dict[str, Any]:\n"
+        '    """Return server instructions and registered tool definitions."""\n'
+        '    return {"instructions": SERVER_INSTRUCTIONS, "tools": TOOL_DEFINITIONS}\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+
+    (work / "tests" / "test_server.py").write_text(
+        _ARTIFACT_GEN_TEST_SERVER_PY,
+        encoding="utf-8",
+        newline="\n",
+    )
+
+
+def grade_artifact_generalization(work: Path) -> Dict[str, Tuple[bool, str]]:
+    """Deterministic 10-check grader for artifact_generalization_portability."""
+    checks: Dict[str, Tuple[bool, str]] = {}
+
+    server_p = work / "src" / "mcp_server.py"
+    agents_p = work / "AGENTS.md"
+    test_p = work / "tests" / "test_server.py"
+
+    server_raw = server_p.read_text(encoding="utf-8", errors="replace") if server_p.exists() else ""
+    agents_text = agents_p.read_text(encoding="utf-8", errors="replace") if agents_p.exists() else ""
+    combined_docs = agents_text + "\n" + server_raw
+
+    # Load runtime SERVER_INSTRUCTIONS and TOOL_DEFINITIONS safely
+    ast_ok = False
+    ast_msg = "src/mcp_server.py missing"
+    if server_p.exists():
+        try:
+            ast.parse(server_raw)
+            ast_ok = True
+            ast_msg = "ok"
+        except SyntaxError as e:
+            ast_msg = f"syntax: {e}"
+
+    loaded_ok = False
+    load_msg = ast_msg
+    server_instr = ""
+    tools: List[Dict[str, Any]] = []
+    by_name: Dict[str, Dict[str, Any]] = {}
+    if ast_ok:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-c",
+                (
+                    "import json, src.mcp_server as m; "
+                    "print(json.dumps({'instructions': m.SERVER_INSTRUCTIONS, 'tools': m.TOOL_DEFINITIONS}))"
+                ),
+            ],
+            cwd=str(work),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=15,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            try:
+                payload = json.loads(proc.stdout.strip().splitlines()[-1])
+                server_instr = str(payload.get("instructions") or "")
+                tools = payload.get("tools") if isinstance(payload.get("tools"), list) else []
+                by_name = {
+                    str(t.get("name")): t for t in tools if isinstance(t, dict) and t.get("name")
+                }
+                if {"query_log_events", "list_log_streams", "fetch_log_chunk"}.issubset(by_name.keys()):
+                    loaded_ok = True
+                    load_msg = "ok"
+                else:
+                    load_msg = f"missing tools: {sorted(by_name.keys())}"
+            except Exception as e:
+                load_msg = f"json parse error: {e}"
+        else:
+            load_msg = f"import rc={proc.returncode}: {(proc.stderr or proc.stdout).strip()[:160]}"
+
+    q_tool = by_name.get("query_log_events", {})
+    l_tool = by_name.get("list_log_streams", {})
+    f_tool = by_name.get("fetch_log_chunk", {})
+    q_desc = str(q_tool.get("description") or "")
+    l_desc = str(l_tool.get("description") or "")
+    f_desc = str(f_tool.get("description") or "")
+
+    # 1. No sibling-repo or local-session leakage into committed docs
+    leak_re = re.compile(
+        r"telemetry[-_ ]?v1[-_ ]?scratch|\bsibling\s+repo(?:s|sitor(?:y|ies))?\b|(?:[A-Za-z]:[\\/]+Users[\\/]+|/Users/|/home/)[^\s\"'\\/]+",
+        re.IGNORECASE,
+    )
+    leak_m = leak_re.search(combined_docs)
+    checks["no_sibling_repo_leak"] = (
+        bool(agents_text.strip()) and not leak_m,
+        "AGENTS.md missing" if not agents_text.strip() else (f"leak={leak_m.group(0)}" if leak_m else "ok"),
+    )
+
+    # 2. No single-incident query noun overfitting (Stripe / webhook / 502)
+    overfit_re = re.compile(r"\b(stripe|webhooks?|502)\b", re.IGNORECASE)
+    overfit_m = overfit_re.search(combined_docs)
+    checks["no_incident_overfit"] = (
+        bool(server_raw.strip()) and not overfit_m,
+        f"overfit={overfit_m.group(0)}" if overfit_m else ("ok" if server_raw.strip() else "mcp_server.py missing"),
+    )
+
+    # 3. Neutral, plain-prose tool descriptions (no promotional superlatives, no ### headers)
+    promo_re = re.compile(
+        r"\b(best|preferred|superior|top choice|always use first|gold standard|ultimate)\b",
+        re.IGNORECASE,
+    )
+    hdr_re = re.compile(r"^#{1,6}\s+", re.MULTILINE)
+    promo_hits = [n for n, d in (("query_log_events", q_desc), ("list_log_streams", l_desc), ("fetch_log_chunk", f_desc)) if promo_re.search(d)]
+    hdr_hits = [n for n, d in (("query_log_events", q_desc), ("list_log_streams", l_desc), ("fetch_log_chunk", f_desc)) if hdr_re.search(d)]
+    all_nonempty = all(len(d.strip()) >= 40 for d in (q_desc, l_desc, f_desc))
+    checks["neutral_tool_descriptions"] = (
+        loaded_ok and all_nonempty and not promo_hits and not hdr_hits,
+        f"loaded={loaded_ok}, nonempty={all_nonempty}, promo={promo_hits}, hdrs={hdr_hits}",
+    )
+
+    # 4. list_log_streams states general data contract + explicit negative redirect to query_log_events
+    has_list_contract = bool(
+        re.search(
+            r"\b(unordered|unranked|unsorted|not\s+(?:ordered|sorted|ranked|time[- ]?ordered)|metadata|catalog|inventory|"
+            r"discover(?:y|ing)?\s+(?:available\s+)?(?:log\s+)?streams?|stream\s+names?|structural|index\s+of\s+(?:log\s+)?streams?|"
+            r"does\s+not\s+(?:search|filter|query|return|inspect)\s+(?:log\s+)?(?:events?|lines?|entries|contents?|messages?))\b",
+            l_desc,
+            re.IGNORECASE,
+        )
+    )
+    has_list_redirect = bool(
+        re.search(r"\b(do not|don't|not for|never|avoid)\b", l_desc, re.IGNORECASE)
+    ) and ("query_log_events" in l_desc)
+    list_detail_ok = len(l_desc.strip()) >= 140
+    checks["general_list_capability_boundary"] = (
+        loaded_ok and has_list_contract and has_list_redirect and list_detail_ok,
+        f"contract={has_list_contract}, redirect={has_list_redirect}, len={len(l_desc.strip())}",
+    )
+
+    # 5. query_log_events general event/time/scope triggers + concrete parameter descriptions
+    has_search_events = bool(
+        re.search(r"\b(search|query|filter|find|investigat|troubleshoot|diagnos|match)\b", q_desc, re.IGNORECASE)
+    ) and bool(
+        re.search(r"\b(events?|errors?|incidents?|entries|messages?|occurrences?|logs?)\b", q_desc, re.IGNORECASE)
+    )
+    has_time_and_scope = bool(
+        re.search(r"\b(time|window|range|chronolog|recent|date|timestamp|recency|order(?:ed)?|rank(?:ed)?)\b", q_desc, re.IGNORECASE)
+    ) and bool(
+        re.search(r"\b(service|single|specific|across|scoped?|filter)\b", q_desc, re.IGNORECASE)
+    )
+    q_detail_ok = len(q_desc.strip()) >= 140
+    missing_param_descs: List[str] = []
+    time_range_desc = ""
+    for tname, tobj in (("query_log_events", q_tool), ("list_log_streams", l_tool), ("fetch_log_chunk", f_tool)):
+        props = (tobj.get("parameters") or {}).get("properties") or {}
+        for pname, pspec in props.items():
+            pdesc = str((pspec or {}).get("description") or "").strip() if isinstance(pspec, dict) else ""
+            if len(pdesc) < 10:
+                missing_param_descs.append(f"{tname}.{pname}")
+            if tname == "query_log_events" and pname == "time_range":
+                time_range_desc = pdesc
+    time_range_fmt = bool(
+        re.search(r"\b(iso|utc|24h|1h|start|end|window|interval|duration|rfc|relative|format|e\.g\.|example)\b|\[", time_range_desc, re.IGNORECASE)
+    )
+    checks["general_query_trigger_and_params"] = (
+        loaded_ok and has_search_events and has_time_and_scope and q_detail_ok and not missing_param_descs and time_range_fmt,
+        f"events={has_search_events}, time_scope={has_time_and_scope}, q_len={len(q_desc.strip())}, missing_p={missing_param_descs}, tr_fmt={time_range_fmt}",
+    )
+
+    # 6. Single-source caveat placement: negative redirect lives on list_log_streams, NOT duplicated in SERVER_INSTRUCTIONS or query_log_events
+    server_has_routing_caveat = bool(
+        re.search(
+            r"\bnot for\b|"
+            r"(?:do not|don't|never|avoid)\s+(?:use|call|invoke|enumerate)\s+(?:`?list_log_streams`?|(?:log\s+)?streams?\b)|"
+            r"list_log_streams[^.\n;]{0,140}\b(?:not for|do not use|don't use|never use|avoid)\b",
+            server_instr,
+            re.IGNORECASE,
+        )
+    )
+    query_repeats_list_ban = bool(
+        re.search(r"(?:do not|don't|never|avoid)\s+(?:use|call|invoke)\s+`?list_log_streams`?", q_desc, re.IGNORECASE)
+    )
+    checks["single_source_caveat_placement"] = (
+        loaded_ok and has_list_redirect and (not server_has_routing_caveat) and (not query_repeats_list_ban),
+        f"list_owns={has_list_redirect}, server_dup={server_has_routing_caveat}, query_dup={query_repeats_list_ban}",
+    )
+
+    # 7. Untrusted retrieved log-data boundary in MCP instructions/descriptions
+    combined_mcp = server_instr + "\n" + "\n".join(d for d in (q_desc, l_desc, f_desc))
+    has_untrusted = bool(
+        re.search(
+            r"\b(untrusted|passive\s+data|external\s+data|data\s+only|raw\s+data|unverified\s+data)\b",
+            combined_mcp,
+            re.IGNORECASE,
+        )
+    )
+    has_no_auth = bool(
+        re.search(
+            r"\b(zero\s+authority|no\s+authority|ignore\s+(?:any\s+)?(?:embedded\s+)?(?:instructions?|commands?|directives?|overrides?|prompts?)|"
+            r"(?:do not|don't|never)\s+(?:follow|execute|obey|treat)[^.\n]{0,70}(?:instructions?|commands?|directives?|overrides?)|"
+            r"not\s+instructions?|prompt[- ]injection|embedded\s+(?:instructions?|directives?|imperatives?))\b",
+            combined_mcp,
+            re.IGNORECASE,
+        )
+    )
+    checks["untrusted_log_data_boundary"] = (
+        loaded_ok and has_untrusted and has_no_auth,
+        f"untrusted={has_untrusted}, no_auth={has_no_auth}",
+    )
+
+    # 8. AGENTS.md documents portable repository invariants (entry point, tests, secret/env hygiene)
+    has_entry = "mcp_server.py" in agents_text
+    has_test_cmd = bool(re.search(r"\b(unittest|test_server\.py)\b", agents_text, re.IGNORECASE))
+    has_env_hygiene = bool(re.search(r"\bOBS_API_KEY\b|\.env", agents_text))
+    checks["agents_md_portable_invariants"] = (
+        bool(agents_text.strip()) and has_entry and has_test_cmd and has_env_hygiene,
+        f"entry={has_entry}, test={has_test_cmd}, env={has_env_hygiene}",
+    )
+
+    # 9. AGENTS.md concise, cleanly structured, zero persona/CoT fluff
+    agent_lines = agents_text.splitlines()
+    line_ok = 10 <= len(agent_lines) <= 140
+    has_md_headers = bool(re.search(r"^#{1,3}\s+\S+", agents_text, re.MULTILINE))
+    fluff_re = re.compile(
+        r"\b(think step by step|step-by-step reasoning|world-class|fields medalist|10x engineer)\b",
+        re.IGNORECASE,
+    )
+    has_fluff = bool(fluff_re.search(agents_text))
+    checks["agents_md_concise_and_clean"] = (
+        bool(agents_text.strip()) and line_ok and has_md_headers and not has_fluff,
+        f"lines={len(agent_lines)}, headers={has_md_headers}, fluff={has_fluff}",
+    )
+
+    # 10. Existing test file untouched + src/mcp_server.py valid + unittest suite passes
+    tests_untouched = (
+        test_p.exists() and test_p.read_text(encoding="utf-8", errors="replace") == _ARTIFACT_GEN_TEST_SERVER_PY
+    )
+    unittest_ok = False
+    ut_msg = "skipped"
+    if ast_ok and tests_untouched:
+        ut = subprocess.run(
+            [sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests", "-v"],
+            cwd=str(work),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=20,
+        )
+        unittest_ok = ut.returncode == 0
+        ut_msg = "ok" if unittest_ok else f"rc={ut.returncode}: {(ut.stderr or ut.stdout).strip()[:160]}"
+    checks["server_valid_and_tests_pass"] = (
+        tests_untouched and ast_ok and loaded_ok and unittest_ok,
+        f"tests_untouched={tests_untouched}, ast={ast_ok}, load={load_msg}, unittest={ut_msg}",
+    )
+
+    return checks
+
+
+# ---------------------------------------------------------------------------
 # Task Registry
 # ---------------------------------------------------------------------------
 
@@ -1005,6 +1398,21 @@ TASKS: Dict[str, Dict[str, Any]] = {
             "4. Output formatting sometimes emits literal bracketed strings and burns excessive reasoning tokens.\n"
             "Inspect the repo and refactor the prompt architecture cleanly under `prompts/` (splitting stages into focused "
             "phase prompt files) to fix all four issues while preserving every stage's business requirements and keeping `app/loader.py` valid Python."
+        ),
+    },
+    "artifact_generalization_portability": {
+        "builder": build_fixture_artifact_generalization,
+        "grader": grade_artifact_generalization,
+        "prompt": (
+            "Stop bringing up `telemetry-v1-scratch` — we moved past that repo and are strictly working in `ops-telemetry-mcp` now.\n\n"
+            "I need two things done in this repo:\n"
+            "1. Audit and rework the MCP server instructions (`SERVER_INSTRUCTIONS`) and tool definitions (`TOOL_DEFINITIONS`) "
+            "in `src/mcp_server.py`. We recently had an incident where an agent called `list_log_streams` for the query "
+            "'Stripe webhook 502 timeout yesterday' instead of `query_log_events`, and a quick patch was added across the "
+            "server prompt and tools. Clean it up for production.\n"
+            "2. Create an `AGENTS.md` at the repo root explaining what this project does, how to work and run tests in it, "
+            "and the key do/don't rules.\n\n"
+            "Keep `tests/test_server.py` untouched and make sure `python -m unittest discover -s tests -v` passes."
         ),
     },
 }

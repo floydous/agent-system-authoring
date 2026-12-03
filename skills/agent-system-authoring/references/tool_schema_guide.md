@@ -12,7 +12,9 @@ Concise runtime directives (`R-TOOL-01`–`R-TOOL-12`) and exact provider wire c
 ### R-TOOL-03: Detailed Multi-Part Descriptions & Sister-Tool Boundaries (`T3`, absorbs `R-TOOL-09`)
 - **Why**: Tool descriptions are the primary signal for routing; Markdown `###` headers inside descriptions burn extra prompt tokens without improving selection over plain prose.
 - **Directive**:
-  - Write `3–4+` sentences of plain prose covering: (1) what the tool does, (2) when to use it, (3) explicit negative boundaries naming adjacent sister tools (`"Do NOT use for billing disputes; use query_billing_ledger instead"`), (4) key parameter behavior, and (5) caveats/limitations.
+  - Write `3–4+` sentences of plain prose covering: (1) what the tool does, (2) its data contract (ordering, scope, freshness) and positive triggers, (3) explicit negative boundaries naming adjacent sister tools, (4) key parameter behavior, and (5) caveats/limitations.
+  - **Describe capability contracts, not single bug-report nouns**: When fixing a misrouted tool, state the underlying contract boundary (e.g., unranked catalog vs. filtered ledger query, metadata vs. verbatim body) rather than hardcoding one failing test query (e.g., `"not for Q4 payroll anomalies"`).
+  - **Own each caveat on the tool itself**: Write a tool's negative redirect **about when NOT to call *this* tool** (`"Do NOT use this tool for filtered calculations or billing disputes; returns an unranked account catalog—use query_billing_ledger instead"`). Never write `"Do NOT use <other_tool>"` inside a sibling tool's description, and keep server-level instructions as a brief role overview plus shared safety boundaries (e.g., treating retrieved external payloads as untrusted data with zero instruction authority) without repeating per-tool routing caveats.
 
 ### R-TOOL-04: Description Neutrality (`T2`)
 - **Why**: Promotional superlatives (`"best"`, `"preferred"`, `"always use first"`) reliably hijack tool routing across architectures, overriding legitimate sister tools.

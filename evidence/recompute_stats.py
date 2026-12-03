@@ -466,6 +466,7 @@ def main() -> int:
     pi_ab_path = raw_pi / "results_pi_ab_step3_fix.jsonl"
     pi_slim_path = raw_pi / "results_pi_slim_v2_n5.jsonl"
     pi_phase5_path = raw_pi / "results_pi_phase5_ab_n5.jsonl"
+    pi_artgen_path = raw_pi / "results_pi_artifact_gen_v2_ab_n5.jsonl"
     pi_main_recs = [
         json.loads(ln) for ln in pi_main_path.read_text(encoding="utf-8").splitlines() if ln.strip()
     ] if pi_main_path.exists() else []
@@ -478,7 +479,10 @@ def main() -> int:
     pi_phase5_recs = [
         json.loads(ln) for ln in pi_phase5_path.read_text(encoding="utf-8").splitlines() if ln.strip()
     ] if pi_phase5_path.exists() else []
-    pi_all_recs = pi_main_recs + pi_ab_recs + pi_slim_recs + pi_phase5_recs
+    pi_artgen_recs = [
+        json.loads(ln) for ln in pi_artgen_path.read_text(encoding="utf-8").splitlines() if ln.strip()
+    ] if pi_artgen_path.exists() else []
+    pi_all_recs = pi_main_recs + pi_ab_recs + pi_slim_recs + pi_phase5_recs + pi_artgen_recs
     pi_total = len(pi_all_recs)
     pi_errors = sum(1 for r in pi_all_recs if r.get("agent_error") is not None)
     pi_iso_ok = sum(1 for r in pi_all_recs if r.get("isolation_ok"))
@@ -1467,6 +1471,34 @@ def main() -> int:
                     f"| `{tid}` | {bm:.1f}% (`{[r['passed_checks'] for r in b]}`) | "
                     f"**{sm:.1f}%** (`{[r['passed_checks'] for r in s]}`) | {sm - bm:+.1f}pp | "
                     f"{bstr}/{len(b)} -> **{sstr}/{len(s)}** | {refs_rd}/{len(s)} | "
+                    f"{fmt_p(p_chk)} / {fmt_p(p_str)} | {btok:,.0f} -> {stok:,.0f} | {bs:.1f}s -> {ss:.1f}s |"
+                )
+
+        if pi_artgen_recs:
+            lines.extend([
+                "",
+                "### 10.5 Artifact Generalization & Portability Paired A/B Evaluation (`122.9 KB` Package, Uncontaminated Non-Leading Fixture, `N = 5`, `10` Sessions)",
+                "",
+                "| Task | Baseline (`-ns`) | With Skill (`--skill`) | Delta | Strict `10/10` (B -> S) | `skill_read` / `refs_read` | Exact Perm p (Checks / Strict) | Tokens (B -> S) | Wall Secs (B -> S) |",
+                "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+            ])
+            b = [r for r in pi_artgen_recs if r["variant"] == "baseline"]
+            s = [r for r in pi_artgen_recs if r["variant"] == "with_skill"]
+            if b and s:
+                bm = statistics.mean(r["check_score"] for r in b) * 100
+                sm = statistics.mean(r["check_score"] for r in s) * 100
+                bstr = sum(1 for r in b if r["strict_pass"])
+                sstr = sum(1 for r in s if r["strict_pass"])
+                sk_rd = sum(1 for r in s if r.get("skill_read"))
+                refs_rd = sum(1 for r in s if r.get("refs_read"))
+                p_chk = exact_perm_p([r["check_score"] for r in b], [r["check_score"] for r in s])
+                p_str = exact_perm_p([1.0 if r["strict_pass"] else 0.0 for r in b], [1.0 if r["strict_pass"] else 0.0 for r in s])
+                btok, stok = statistics.mean(r["total_tokens"] for r in b), statistics.mean(r["total_tokens"] for r in s)
+                bs, ss = statistics.mean(r["wall_seconds"] for r in b), statistics.mean(r["wall_seconds"] for r in s)
+                lines.append(
+                    f"| `artifact_generalization_portability` | {bm:.1f}% (`{[r['passed_checks'] for r in b]}`) | "
+                    f"**{sm:.1f}%** (`{[r['passed_checks'] for r in s]}`) | {sm - bm:+.1f}pp | "
+                    f"{bstr}/{len(b)} -> **{sstr}/{len(s)}** | {sk_rd}/{len(s)} / {refs_rd}/{len(s)} | "
                     f"{fmt_p(p_chk)} / {fmt_p(p_str)} | {btok:,.0f} -> {stok:,.0f} | {bs:.1f}s -> {ss:.1f}s |"
                 )
 
