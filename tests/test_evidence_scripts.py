@@ -415,20 +415,23 @@ class TestPiAgentEvalIntegrity(unittest.TestCase):
         phase5_p = pi_dir / "results_pi_phase5_ab_n5.jsonl"
         artgen_p = pi_dir / "results_pi_artifact_gen_v2_ab_n5.jsonl"
         decontam_p = pi_dir / "results_pi_decontam_ab_n5.jsonl"
+        exec_fix_p = pi_dir / "results_pi_exec_fix_ab_n5.jsonl"
         main_recs = [json.loads(ln) for ln in main_p.read_text(encoding="utf-8").splitlines() if ln.strip()]
         ab_recs = [json.loads(ln) for ln in ab_p.read_text(encoding="utf-8").splitlines() if ln.strip()]
         slim_recs = [json.loads(ln) for ln in slim_p.read_text(encoding="utf-8").splitlines() if ln.strip()]
         phase5_recs = [json.loads(ln) for ln in phase5_p.read_text(encoding="utf-8").splitlines() if ln.strip()]
         artgen_recs = [json.loads(ln) for ln in artgen_p.read_text(encoding="utf-8").splitlines() if ln.strip()]
         decontam_recs = [json.loads(ln) for ln in decontam_p.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        exec_fix_recs = [json.loads(ln) for ln in exec_fix_p.read_text(encoding="utf-8").splitlines() if ln.strip()]
         self.assertEqual(len(main_recs), 30)
         self.assertEqual(len(ab_recs), 10)
         self.assertEqual(len(slim_recs), 15)
         self.assertEqual(len(phase5_recs), 30)
         self.assertEqual(len(artgen_recs), 10)
         self.assertEqual(len(decontam_recs), 40)
+        self.assertEqual(len(exec_fix_recs), 40)
         home_path_re = re.compile(r"(?:[A-Za-z]:[\\/]+Users[\\/]+|/Users/|/home/)[^\s\"'\\/]+")
-        for p in (main_p, ab_p, slim_p, phase5_p, artgen_p, decontam_p):
+        for p in (main_p, ab_p, slim_p, phase5_p, artgen_p, decontam_p, exec_fix_p):
             raw = p.read_bytes()
             self.assertNotIn(b"\r\n", raw)
             txt = raw.decode("utf-8")
@@ -440,13 +443,21 @@ class TestPiAgentEvalIntegrity(unittest.TestCase):
             self.assertTrue(r["isolation_ok"])
             self.assertEqual(r["passed_checks"], sum(1 for v in r["checks"].values() if v["ok"]))
             self.assertEqual(r["strict_pass"], r["passed_checks"] == r["total_checks"])
-        for r in decontam_recs:
+        for r in decontam_recs + exec_fix_recs:
             self.assertIn("pi_version", r)
             self.assertIn("workspace_artifacts", r)
             self.assertEqual(r["passed_checks"], sum(1 for v in r["checks"].values() if v["ok"]))
             self.assertEqual(r["strict_pass"], r["passed_checks"] == r["total_checks"])
             if r["agent_error"] is None:
                 self.assertTrue(r["isolation_ok"])
+        for r in exec_fix_recs:
+            self.assertIsNone(r["agent_error"])
+            self.assertTrue(r["isolation_ok"])
+        exec_bsr_skill = [r for r in exec_fix_recs if r["task_id"] == "broken_skill_repair" and r["variant"] == "with_skill"]
+        self.assertEqual(sum(1 for r in exec_bsr_skill if r["strict_pass"]), 5)
+        exec_all_skill = [r for r in exec_fix_recs if r["variant"] == "with_skill"]
+        self.assertEqual(sum(1 for r in exec_all_skill if r["skill_read"]), 20)
+        self.assertEqual(sum(1 for r in exec_all_skill if r["refs_read"]), 19)
         dec_mp_skill = [r for r in decontam_recs if r["task_id"] == "multi_provider_tools" and r["variant"] == "with_skill"]
         self.assertEqual(sum(1 for r in dec_mp_skill if r["strict_pass"]), 5)
         aft = [r for r in ab_recs if r["variant"] == "after"]

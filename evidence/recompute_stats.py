@@ -477,6 +477,7 @@ def main() -> int:
     pi_phase5_path = raw_pi / "results_pi_phase5_ab_n5.jsonl"
     pi_artgen_path = raw_pi / "results_pi_artifact_gen_v2_ab_n5.jsonl"
     pi_decontam_path = raw_pi / "results_pi_decontam_ab_n5.jsonl"
+    pi_exec_fix_path = raw_pi / "results_pi_exec_fix_ab_n5.jsonl"
     pi_main_recs = [
         json.loads(ln) for ln in pi_main_path.read_text(encoding="utf-8").splitlines() if ln.strip()
     ] if pi_main_path.exists() else []
@@ -495,7 +496,10 @@ def main() -> int:
     pi_decontam_recs = [
         json.loads(ln) for ln in pi_decontam_path.read_text(encoding="utf-8").splitlines() if ln.strip()
     ] if pi_decontam_path.exists() else []
-    pi_all_recs = pi_main_recs + pi_ab_recs + pi_slim_recs + pi_phase5_recs + pi_artgen_recs + pi_decontam_recs
+    pi_exec_fix_recs = [
+        json.loads(ln) for ln in pi_exec_fix_path.read_text(encoding="utf-8").splitlines() if ln.strip()
+    ] if pi_exec_fix_path.exists() else []
+    pi_all_recs = pi_main_recs + pi_ab_recs + pi_slim_recs + pi_phase5_recs + pi_artgen_recs + pi_decontam_recs + pi_exec_fix_recs
     pi_total = len(pi_all_recs)
     pi_errors = sum(1 for r in pi_all_recs if r.get("agent_error") is not None)
     pi_iso_ok = sum(1 for r in pi_all_recs if r.get("isolation_ok"))
@@ -1354,7 +1358,7 @@ def main() -> int:
             parts = [f"{k}={int(sum(r['metrics'][k] for r in by_c[c]))}/12" for k in ("c1_length", "c2_keywords", "c3_negative", "c4_headers", "c5_severity", "c6_terminal")]
             lines.append(f"- `{c}`: " + ", ".join(parts))
 
-    if pi_main_recs or pi_ab_recs or pi_slim_recs or pi_phase5_recs or pi_artgen_recs or pi_decontam_recs:
+    if pi_main_recs or pi_ab_recs or pi_slim_recs or pi_phase5_recs or pi_artgen_recs or pi_decontam_recs or pi_exec_fix_recs:
         def exact_perm_p(xs: List[float], ys: List[float]) -> float:
             obs = abs(statistics.mean(ys) - statistics.mean(xs))
             comb = xs + ys
@@ -1520,41 +1524,53 @@ def main() -> int:
                     f"{fmt_p(p_chk)} / {fmt_p(p_str)} | {btok:,.0f} -> {stok:,.0f} | {bs:.1f}s -> {ss:.1f}s |"
                 )
 
-        if pi_decontam_recs:
-            lines.extend([
-                "",
-                "### 10.6 Post-Audit Decontaminated 4-Task Paired A/B Evaluation (Decontaminated Guides, Fixed Graders & Artifact Snapshots, `N = 5`, `40` Sessions)",
-                "",
-                "| Task | Baseline (`-ns`) | With Skill (`--skill`) | Delta | Strict `10/10` (B -> S) | `skill_read` / Matched `refs_read` | Exact Perm p (Checks / Strict) | Tokens (B -> S) | Wall Secs (B -> S) |",
-                "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
-            ])
+        if pi_decontam_recs or pi_exec_fix_recs:
             expected_refs_all = {
                 "multi_provider_tools": {"tool_schema_guide.md"},
                 "broken_skill_repair": {"skill_design_guide.md"},
                 "prompt_hardening_refactor": {"system_instructions_guide.md"},
                 "artifact_generalization_portability": {"tool_schema_guide.md", "system_instructions_guide.md"},
             }
-            for tid in ("multi_provider_tools", "broken_skill_repair", "prompt_hardening_refactor", "artifact_generalization_portability"):
-                b = [r for r in pi_decontam_recs if r["task_id"] == tid and r["variant"] == "baseline"]
-                s = [r for r in pi_decontam_recs if r["task_id"] == tid and r["variant"] == "with_skill"]
-                if not b or not s:
+            for heading, recs in (
+                (
+                    "### 10.6 Post-Audit Decontaminated 4-Task Paired A/B Evaluation (Decontaminated Guides, Fixed Graders & Artifact Snapshots, `N = 5`, `40` Sessions)",
+                    pi_decontam_recs,
+                ),
+                (
+                    "### 10.7 Execution-Reliability `SKILL.md` 4-Task Paired A/B Evaluation (Skill-Relative Paths, Mandatory Verifier Gate & Proportional Output, `N = 5`, `40` Sessions)",
+                    pi_exec_fix_recs,
+                ),
+            ):
+                if not recs:
                     continue
-                bm = statistics.mean(r["check_score"] for r in b) * 100
-                sm = statistics.mean(r["check_score"] for r in s) * 100
-                bstr = sum(1 for r in b if r["strict_pass"])
-                sstr = sum(1 for r in s if r["strict_pass"])
-                sk_rd = sum(1 for r in s if r.get("skill_read"))
-                refs_rd = sum(1 for r in s if bool(expected_refs_all[tid].intersection(r.get("refs_read") or [])))
-                p_chk = exact_perm_p([r["check_score"] for r in b], [r["check_score"] for r in s])
-                p_str = exact_perm_p([1.0 if r["strict_pass"] else 0.0 for r in b], [1.0 if r["strict_pass"] else 0.0 for r in s])
-                btok, stok = statistics.mean(r["total_tokens"] for r in b), statistics.mean(r["total_tokens"] for r in s)
-                bs, ss = statistics.mean(r["wall_seconds"] for r in b), statistics.mean(r["wall_seconds"] for r in s)
-                lines.append(
-                    f"| `{tid}` | {bm:.1f}% (`{[r['passed_checks'] for r in b]}`) | "
-                    f"**{sm:.1f}%** (`{[r['passed_checks'] for r in s]}`) | {sm - bm:+.1f}pp | "
-                    f"{bstr}/{len(b)} -> **{sstr}/{len(s)}** | {sk_rd}/{len(s)} / {refs_rd}/{len(s)} | "
-                    f"{fmt_p(p_chk)} / {fmt_p(p_str)} | {btok:,.0f} -> {stok:,.0f} | {bs:.1f}s -> {ss:.1f}s |"
-                )
+                lines.extend([
+                    "",
+                    heading,
+                    "",
+                    "| Task | Baseline (`-ns`) | With Skill (`--skill`) | Delta | Strict `10/10` (B -> S) | `skill_read` / Matched `refs_read` | Exact Perm p (Checks / Strict) | Tokens (B -> S) | Wall Secs (B -> S) |",
+                    "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+                ])
+                for tid in ("multi_provider_tools", "broken_skill_repair", "prompt_hardening_refactor", "artifact_generalization_portability"):
+                    b = [r for r in recs if r["task_id"] == tid and r["variant"] == "baseline"]
+                    s = [r for r in recs if r["task_id"] == tid and r["variant"] == "with_skill"]
+                    if not b or not s:
+                        continue
+                    bm = statistics.mean(r["check_score"] for r in b) * 100
+                    sm = statistics.mean(r["check_score"] for r in s) * 100
+                    bstr = sum(1 for r in b if r["strict_pass"])
+                    sstr = sum(1 for r in s if r["strict_pass"])
+                    sk_rd = sum(1 for r in s if r.get("skill_read"))
+                    refs_rd = sum(1 for r in s if bool(expected_refs_all[tid].intersection(r.get("refs_read") or [])))
+                    p_chk = exact_perm_p([r["check_score"] for r in b], [r["check_score"] for r in s])
+                    p_str = exact_perm_p([1.0 if r["strict_pass"] else 0.0 for r in b], [1.0 if r["strict_pass"] else 0.0 for r in s])
+                    btok, stok = statistics.mean(r["total_tokens"] for r in b), statistics.mean(r["total_tokens"] for r in s)
+                    bs, ss = statistics.mean(r["wall_seconds"] for r in b), statistics.mean(r["wall_seconds"] for r in s)
+                    lines.append(
+                        f"| `{tid}` | {bm:.1f}% (`{[r['passed_checks'] for r in b]}`) | "
+                        f"**{sm:.1f}%** (`{[r['passed_checks'] for r in s]}`) | {sm - bm:+.1f}pp | "
+                        f"{bstr}/{len(b)} -> **{sstr}/{len(s)}** | {sk_rd}/{len(s)} / {refs_rd}/{len(s)} | "
+                        f"{fmt_p(p_chk)} / {fmt_p(p_str)} | {btok:,.0f} -> {stok:,.0f} | {bs:.1f}s -> {ss:.1f}s |"
+                    )
 
     lines.append("")
     rendered = "\n".join(lines).replace("\r\n", "\n")
