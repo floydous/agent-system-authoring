@@ -2,7 +2,7 @@
   "type": "function",
   "function": {
     "name": "compute_sla_credit",
-    "description": "Computes and issues an SLA uptime breach credit for a cloud tenant using zero-thinking or constrained JSON decoding. Use this tool when calculating SLA penalty credits across a monthly window in integer cents from verified outage minutes and monthly fee inputs. Do NOT use this tool for general billing SQL lookups; use query_account_ledger instead. Only credits >= 0 cents with valid YYYY-MM-DD interval bounds are accepted.",
+    "description": "Computes and issues an SLA uptime breach credit for a cloud tenant over a monthly billing window. Use this tool when calculating SLA penalty credits in integer cents from verified outage minutes, monthly fee, tier rate, and fixed admin offset. Do NOT use this tool for general billing SQL lookups; use execute_sql_query instead. Only credits >= 0 cents with valid YYYY-MM-DD interval bounds are accepted.",
     "strict": true,
     "parameters": {
       "type": "object",
@@ -10,6 +10,11 @@
         "rationale": {
           "type": "string",
           "description": "Concise supporting explanation of the inputs and arithmetic before emitting final values."
+        },
+        "tenant_id": {
+          "type": "string",
+          "pattern": "^TEN-[0-9]{6}$",
+          "description": "Cloud tenant identifier formatted as TEN- followed by 6 digits (e.g., TEN-004219)."
         },
         "period_start_date": {
           "type": "string",
@@ -26,6 +31,22 @@
           "minimum": 0,
           "description": "Total verified unavailable minutes in [period_start_date, period_end_date), rounded to integer minutes (>= 0)."
         },
+        "monthly_fee_cents": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Tenant monthly subscription fee in integer cents (>= 0)."
+        },
+        "tier_rate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Applicable SLA breach credit fraction between 0.0 and 1.0 inclusive (e.g., 0.10 for 10%)."
+        },
+        "admin_offset_cents": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Flat administrative fee offset in integer cents (>= 0) deducted from the gross credit."
+        },
         "credit_cents": {
           "type": "integer",
           "minimum": 0,
@@ -34,9 +55,13 @@
       },
       "required": [
         "rationale",
+        "tenant_id",
         "period_start_date",
         "period_end_date",
         "outage_minutes",
+        "monthly_fee_cents",
+        "tier_rate",
+        "admin_offset_cents",
         "credit_cents"
       ],
       "additionalProperties": false

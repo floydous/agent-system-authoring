@@ -1,5 +1,8 @@
 name: Verify Skill & Recompute Evidence
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main]
@@ -11,15 +14,16 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        python-version: ["3.10", "3.12"]
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python
+      - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python-version }}
 
       - name: Syntax-check all Python scripts (AST parse, no bytecode)
         run: >
@@ -28,8 +32,8 @@ jobs:
           for p in sorted(pathlib.Path('.').rglob('*.py')) if '.git' not in p.parts];
           print('AST syntax check passed.')"
 
-      - name: Verify skill package conformance and hygiene
-        run: python -B skills/agent-system-authoring/scripts/verify_skill.py skills/agent-system-authoring
+      - name: Verify skill package conformance and hygiene (--monorepo)
+        run: python -B skills/agent-system-authoring/scripts/verify_skill.py --monorepo skills/agent-system-authoring
 
       - name: Verify skill package in --generic mode
         run: python -B skills/agent-system-authoring/scripts/verify_skill.py --generic skills/agent-system-authoring

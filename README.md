@@ -24,7 +24,7 @@
     <td align="center" width="190"><h3>8,028</h3><b>Benchmark calls</b><br><sub>7,800 at N=5 + 228 Phase A</sub></td>
     <td align="center" width="190"><h3>28</h3><b>Tagged rules</b><br><sub>every rule tagged with its evidence tier</sub></td>
     <td align="center" width="190"><h3>3</h3><b>API providers</b><br><sub>OpenAI, Anthropic, Gemini</sub></td>
-    <td align="center" width="190"><h3>122.9 KB</h3><b>Skill install</b><br><sub>57-line SKILL.md, 11 files</sub></td>
+    <td align="center" width="190"><h3>138.2 KB</h3><b>Skill install</b><br><sub>57-line SKILL.md, 11 files</sub></td>
   </tr>
 </table>
 
@@ -95,7 +95,7 @@ This skill gives coding agents a short, tested playbook for authoring system pro
 
 ## What held up
 
-We ran 8,028 benchmark calls across four model families, plus 490 skill-eval calls and 95 isolated coding-agent sessions. Repeated runs (N = 5 per prompt) are averaged at the prompt level before statistical testing.
+We ran 8,028 benchmark calls across four model families, plus 490 skill-eval calls and 135 isolated coding-agent sessions. Repeated runs (N = 5 per prompt) are averaged at the prompt level before statistical testing.
 
 <p align="center">
   <picture>
@@ -114,17 +114,17 @@ We ran 8,028 benchmark calls across four model families, plus 490 skill-eval cal
 
 ### Skill evaluation
 
-Tested on `GPT 6 Luna` across Eval Suite v4 (`119.3 KB` v2.1.0 baseline) and multi-turn `pi v1.6.0` coding-agent sessions (`119.3 KB` to `122.9 KB` package; full tables in [evals_results.md](evidence/evals_results.md) and [stats_recomputed.md](evidence/stats_recomputed.md)):
+Tested on `GPT 6 Luna` (`138.2 KB` post-audit decontaminated package; single model family, `P = 1` fixed repo fixture per coding-agent task, same-family blinded judge; full tables in [evals_results.md](evidence/evals_results.md) and [stats_recomputed.md](evidence/stats_recomputed.md)):
 
-| Evaluation | Baseline | With skill | Result |
+| Evaluation | Baseline | With skill | Result and cost |
 | :--- | :--- | :--- | :--- |
-| **Skill triggering** (9-skill registry + solo stress) | - | 1.000 F1, 50/50 solo | Zero false triggers across 210 calls |
-| **Objective authoring probes** (8 tasks x 5) | 29/40 (72.5%) | **40/40 (100%)** | Clean wire shapes, tool routing, and math |
-| **Dual-order blinded judge** (10 tasks x 5 pairs) | 0.812 | **0.874** | Won 10/10 tasks (p = 0.0002) |
-| **Coding agent: multi-provider tool repair** | 40% (0/5 strict) | **86%** (2/5 strict) | +46pp (p = 0.0079), 12% faster |
-| **Coding agent: broken skill repair** | 66% (0/5 strict) | **98%** (4/5 strict) | +32pp (p = 0.0079), 10% faster |
-| **Coding agent: prompt hardening refactor** | 88% (0/5 strict) | **92%** (2/5 strict) | +4pp (n.s., p = 0.63); 2/5 strict runs read guide |
-| **Coding agent: MCP & AGENTS.md portability** | 62% (0/5 strict) | **94%** (3/5 strict) | +32pp (p = 0.0079), 5/5 caveat placement |
+| **Skill triggering** (9-skill registry + solo stress) | - | 1.000 F1, 50/50 solo | 0 false triggers across 150 negative calls (60/60 positives) |
+| **Objective authoring probes** (8 tasks x 5, functional) | 38/40 (95.0%) | **39/40 (97.5%)** | +2.5pp (n.s., p = 0.60); unprompted strict `0/10 -> 10/10` |
+| **Dual-order blinded judge** (10 tasks x 5 pairs) | 0.819 | **0.870** | +0.051 (p = 0.040; 25/8/17 pairs), 5.9x gen tokens |
+| **Coding agent: multi-provider tool repair** | 50% (0/5 strict) | **100%** (5/5 strict) | +50pp (p = 0.0079), 17% faster, +49% tokens |
+| **Coding agent: broken skill repair** | 64% (0/5 strict) | **88%** (2/5 strict) | +24pp (p = 0.0079), 20% faster, -8% tokens |
+| **Coding agent: prompt hardening refactor** | 88% (0/5 strict) | **92%** (3/5 strict) | +4pp (n.s., p = 0.75), +10% time, +155% tokens |
+| **Coding agent: MCP & AGENTS.md portability** | 68% (0/5 strict) | **76%** (2/5 strict) | +8pp all-5 (92.5% on 4/5 non-timeout runs), +133% tokens |
 
 > [!NOTE]
 > Live benchmarks cover four gateway model families (`GPT 6 Luna`, `Particle-1`, `Nemotron 3.5 Lightning`, and `Ling 3.2 Flash`; exact slugs and provenance in [source_checks.md](evidence/source_checks.md)). Closed frontier models (`Claude Opus 5.5`, `Claude Fable 5.2`, `Gemini 4 Hydrogen`, `GPT 6.2 Astra`) remain open in [unverified_hypotheses.md](evidence/unverified_hypotheses.md).
@@ -134,8 +134,8 @@ Tested on `GPT 6 Luna` across Eval Suite v4 (`119.3 KB` v2.1.0 baseline) and mul
 
 - **Benchmark call breakdown**: 8,028 calls total = 7,800 calls across Phases B to G and `H-08` (N = 5 repeats across 6 to 16 prompts per suite) plus 228 exploratory N = 1 calls in Phase A.
 - **Benchmark caveats**: Parameter descriptions cut reasoning tokens on all 4 models while raising prompt tokens (+30% to +73%) and total tokens on 3 of 4 models. Explicit word bans were tested against unstated affirmative hints (`paired` vs `bare` lexical exclusion p >= 0.33). Phase splitting is derived from `PE-1` rule-density degradation rather than ablated directly as a separate arm. TypeScript vs JSON Schema parity is a 100% ceiling across 3 families; personas and `###` tool headers were measured on 1 model.
-- **Eval Suite v4 details (2026-11-28, 119.3 KB v2.1.0 package)**: 48/50 clean `'none'` on overlapping negatives; objective probe task-level test p = 0.1295 (`comp_05` and `comp_08` moved 0/5 -> 5/5; hardened `comp_07` `8325c`/`18d` scored 5/5); dual-order blinded judge swap-consistent pairs 20 skill / 2 baseline / 28 flip-or-tie (t(9) = 5.92, p = 0.0002; same-family `GPT 6 Luna` judge caveat). Frontmatter `description` stayed unchanged in v2.1.1.
-- **Pi coding-agent details (95 sessions total)**: Isolated headless `pi v1.6.0` runs on P = 1 fixed broken repository fixture per task (N = 5 runs per arm; tests stochastic variance on that fixture rather than cross-repo generalization). Earlier iterations (55 sessions) validated initial gains (`42% -> 78%`, `58% -> 76%`), a Step-3 fix (`0/5 -> 5/5` strict), and post-slim trimming (`68%` / `96%` / `90%` with 0/15 reference reads). Phase 5 (30 sessions on the 119.3 KB package) lifted matched reference-guide reads to 10/15 and strict 10/10 passes from 0/15 to 8/15 (`100k -> 136k`, `145k -> 185k`, `48k -> 112k` tokens). The v2.1.1 paired A/B evaluation (10 sessions on the 122.9 KB package against an uncontaminated, non-leading observability MCP fixture) lifted `artifact_generalization_portability` from 62% (0/5 strict) to 94% (3/5 strict, p = 0.0079, 5/5 `skill_read`, `26k -> 48k` tokens, `65.7s -> 66.3s` wall time).
+- **Eval Suite v4 details (2026-12-05, 138.2 KB decontaminated package)**: Triggering scored 60/60 positives and 0/150 false triggers (48/50 clean `'none'` on overlapping registry negatives, 50/50 solo). Unprompted `strict: true` emission on `comp_05` and `comp_08` is decoupled from functional routing/wire scoring (`baseline` 38/40 vs `with_skill` 39/40, p = 0.5983; unprompted `strict_ok` 0/5 -> 5/5 on both; `comp_07` 4/5 -> 5/5; 1 `with_skill` `comp_05` run emitted a typo `"integer": "integer"`). Dual-order blinded judge scored 0.819 -> 0.870 (t(9) = 2.40, p = 0.0397; swap-consistent pairs 25 skill / 8 baseline / 17 flip-or-tie; `conciseness_and_signal` fell 4.320 -> 3.990 while `safety_and_boundaries` rose 3.930 -> 4.540; generation tokens 1,102 -> 6,508; same-family `GPT 6 Luna` judge caveat).
+- **Pi coding-agent details (135 sessions total; 134/135 completed, 1 timeout)**: Isolated headless `pi v1.6.0` runs on P = 1 fixed broken repository fixture per task (N = 5 runs/arm; `p = 0.0079` is the smallest possible 5-vs-5 exact permutation p-value (`2/252`), measuring stochastic run variance on that fixture rather than cross-repo generalization). Earlier iterations (95 sessions) covered initial validation (30), Step-3 fixes (10), post-slim (15), Phase 5 (30; prior to guide decontamination), and initial `v2.1.1` portability (10; double-counted redirect). After decontaminating all fixture tool names/phrases out of `tool_schema_guide.md` and `system_instructions_guide.md`, fixing Gemini docs, relaxing `verify_skill.py --generic` to open-spec hard errors, and decoupling `single_source_caveat_placement`, the fresh 40-session A/B run (with saved workspace artifact snapshots) scored: `multi_provider_tools` 50% -> 100% (5/5 strict, p = 0.0079, `101k -> 151k` tokens, `167s -> 140s`), `broken_skill_repair` 64% -> 88% (2/5 strict, p = 0.0079, `221k -> 203k` tokens, `95s -> 76s`), `prompt_hardening_refactor` 88% -> 92% (3/5 strict, p = 0.75, `40k -> 102k` tokens, `100s -> 110s`), and `artifact_generalization_portability` (tests adherence to the skill's house conventions) 68% -> 76% across all 5 runs (`92.5%` on the 4 non-timeout runs `[9, 10, 10, 8]`, 2/5 strict, `24k -> 55k` tokens; 1 `with_skill` run timed out at 360s after invoking `find /` on Windows).
 
 </details>
 
@@ -156,7 +156,7 @@ Every rule in [evidence_ledger.md](evidence/evidence_ledger.md) carries one prim
 </details>
 
 <details>
-<summary><strong>Full benchmark archive (8,028 benchmark calls + 490 eval calls + 95 real-agent Pi sessions)</strong></summary>
+<summary><strong>Full benchmark archive (8,028 benchmark calls + 490 eval calls + 135 real-agent Pi sessions)</strong></summary>
 
 | Suite | Model | Calls | Focus | Full report |
 | :--- | :--- | :---: | :--- | :--- |
@@ -169,10 +169,10 @@ Every rule in [evidence_ledger.md](evidence/evidence_ledger.md) carries one prim
 | **Phase F Cross-Arch (Nemotron)** | `Nemotron 3.5 Lightning` | 1,190 | Cross-family replication of `PB-6`, `PC-1`, `PC-2`, `PD-1`, `PD-4`, `PE-2` | [stats_recomputed.md](evidence/stats_recomputed.md) |
 | **Phase F Cross-Arch (Ling)** | `Ling 3.2 Flash` | 1,510 | Cross-family replication of `PB-6`, `PE-1`, `PC-1`, `PC-2`, `PD-1`, `PD-4`, `PD-5` | [stats_recomputed.md](evidence/stats_recomputed.md) |
 | **Phase G Stress & Untouched Rules** | `GPT 6 Luna` | 1,280 | Tool catalog scaling (`PG-1`), CoT on reasoning (`PG-2`), conflicting few-shots (`PG-3`), 16-turn memory (`PG-4`), 67k context (`PG-5`) | [stats_recomputed.md](evidence/stats_recomputed.md) |
-| **Eval Suite v4** | `GPT 6 Luna` | 490 | 9-skill triggering, solo precision, objective probes, dual-order judge (2026-11-28) | [evals_results.md](evidence/evals_results.md) |
-| **Pi Real-Agent Evals** | `GPT 6 Luna` (`pi v1.6.0`) | 95 sessions | Multi-turn broken-repo repair (N = 5 x 4 repos, P = 1/task), Step-3 A/B, post-slim, Phase 5 & v2.1.1 portability A/B | [stats_recomputed.md](evidence/stats_recomputed.md) |
+| **Eval Suite v4** | `GPT 6 Luna` | 490 | 9-skill triggering, solo precision, decoupled probes, dual-order judge (2026-12-05) | [evals_results.md](evidence/evals_results.md) |
+| **Pi Real-Agent Evals** | `GPT 6 Luna` (`pi v1.6.0`) | 135 sessions | Multi-turn broken-repo repair (N = 5 x 4 repos, P = 1/task), Step-3 A/B, post-slim, Phase 5, portability & post-audit decontaminated A/B | [stats_recomputed.md](evidence/stats_recomputed.md) |
 
-All 7,800 Phase B to G and `H-08` runs, all 490 Eval v4 runs, and all 95 real-agent Pi sessions completed with 0 errors. Narrative synthesis lives in [empirical_results.md](evidence/empirical_results.md).
+All 7,800 Phase B to G and `H-08` runs, all 490 Eval v4 runs, and 134 of 135 real-agent Pi sessions completed with 0 errors (1 post-audit `with_skill` Pi run timed out at 360s). Narrative synthesis lives in [empirical_results.md](evidence/empirical_results.md).
 
 </details>
 
@@ -181,7 +181,7 @@ All 7,800 Phase B to G and `H-08` runs, all 490 Eval v4 runs, and all 95 real-ag
 All packaging checks, unit tests, and statistical tables run offline using Python's standard library alone (no API keys or extra packages needed). `recompute_stats.py` and `run_evals.py --rescore-only` verify report aggregation and stored-trace invariants, while `unittest` re-evaluates raw Phase B to G and `H-08` responses against the harness evaluators:
 
 ```bash
-python -B skills/agent-system-authoring/scripts/verify_skill.py skills/agent-system-authoring
+python -B skills/agent-system-authoring/scripts/verify_skill.py --monorepo skills/agent-system-authoring
 python -B skills/agent-system-authoring/scripts/verify_skill.py --generic skills/agent-system-authoring
 python -B evidence/recompute_stats.py --check
 python -B evidence/run_evals.py --rescore-only --check

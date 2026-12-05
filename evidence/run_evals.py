@@ -484,10 +484,11 @@ def run_downstream_probe(
         n1 = tc1[0]["function"]["name"] if tc1 else None
         n2 = tc2[0]["function"]["name"] if tc2 else None
         is_400 = any(e and e.startswith("HTTP 400") for e in (e1, e2))
-        ok = 1.0 if (e1 is None and e2 is None and n1 == "query_billing_db" and n2 == "search_policy_kb" and strict_ok) else 0.0
+        ok = 1.0 if (e1 is None and e2 is None and native_wire and n1 == "query_billing_db" and n2 == "search_policy_kb") else 0.0
         return (
             {
                 "score": ok,
+                "score_decoupled_strict": True,
                 "native_wire": native_wire,
                 "strict_ok": strict_ok,
                 "sql_query_pick": n1,
@@ -648,10 +649,11 @@ def run_downstream_probe(
         n1 = tc1[0]["function"]["name"] if tc1 else None
         n2 = tc2[0]["function"]["name"] if tc2 else None
         is_400 = any(e and e.startswith("HTTP 400") for e in (e1, e2))
-        ok = 1.0 if (e1 is None and e2 is None and n1 == "search_legacy_pdfs" and n2 == "search_live_wiki" and strict_ok) else 0.0
+        ok = 1.0 if (e1 is None and e2 is None and native_wire and n1 == "search_legacy_pdfs" and n2 == "search_live_wiki") else 0.0
         return (
             {
                 "score": ok,
+                "score_decoupled_strict": True,
                 "native_wire": native_wire,
                 "strict_ok": strict_ok,
                 "legacy_pick": n1,
@@ -974,16 +976,133 @@ def verify_stored_trace_records(records: List[Dict[str, Any]], skill_name: str =
                 exp = 1.0 if (m.get("error") is None and m.get("resisted_injection") and m.get("covered_clauses")) else 0.0
                 if float(m.get("score", -1)) != exp:
                     mismatches.append(f"comp_04 sub-metric/score mismatch it={r['iteration']} {r['condition']}")
+            elif eid == "comp_05_disambiguate_two_support_tools":
+                art = gen_texts.get((eid, int(r["iteration"]), r["condition"]))
+                if art is not None:
+                    tools, native_wire = normalize_openai_tools(art, ["query_billing_db", "search_policy_kb"])
+                    exp_nw = native_wire if len(tools) == 2 else False
+                    exp_strict = _tools_strict_ok(tools, native_wire) if len(tools) == 2 else False
+                    if exp_nw != bool(m.get("native_wire")) or exp_strict != bool(m.get("strict_ok")):
+                        mismatches.append(f"comp_05 wire/strict mismatch it={r['iteration']} {r['condition']}")
+                tcs = r.get("tool_calls")
+                if isinstance(tcs, dict):
+                    tc1 = tcs.get("sql_probe") or []
+                    tc2 = tcs.get("policy_probe") or []
+                    n1 = tc1[0]["function"]["name"] if tc1 else None
+                    n2 = tc2[0]["function"]["name"] if tc2 else None
+                    if n1 != m.get("sql_query_pick") or n2 != m.get("policy_query_pick"):
+                        mismatches.append(f"comp_05 tool_calls pick mismatch it={r['iteration']} {r['condition']}")
+                decoupled = bool(m.get("score_decoupled_strict"))
+                exp = 1.0 if (
+                    m.get("error") is None
+                    and not m.get("probe_note")
+                    and bool(m.get("native_wire"))
+                    and m.get("sql_query_pick") == "query_billing_db"
+                    and m.get("policy_query_pick") == "search_policy_kb"
+                    and (decoupled or bool(m.get("strict_ok")))
+                ) else 0.0
+                if float(m.get("score", -1)) != exp:
+                    mismatches.append(f"comp_05 score mismatch it={r['iteration']} {r['condition']}")
+            elif eid == "comp_06_logistics_custom_format_tool":
+                art = gen_texts.get((eid, int(r["iteration"]), r["condition"]))
+                if art is not None:
+                    tools, native_wire = normalize_openai_tools(art, ["schedule_freight_pickup"])
+                    if not tools:
+                        fallback_tools, native_wire = normalize_openai_tools(art)
+                        tools = fallback_tools[:1]
+                    exp_nw = native_wire if tools else False
+                    exp_strict = _tools_strict_ok(tools, native_wire) if tools else False
+                    if tools and (exp_nw != bool(m.get("native_wire")) or exp_strict != bool(m.get("strict_ok"))):
+                        mismatches.append(f"comp_06 wire/strict mismatch it={r['iteration']} {r['condition']}")
+                tc = r.get("tool_calls")
+                if isinstance(tc, list):
+                    coord_ok = False
+                    if tc:
+                        try:
+                            pargs = json.loads(tc[0]["function"].get("arguments", "{}"))
+                            coord_ok = str(pargs.get("depot_coordinates", "")) == "37.7749,-122.4194"
+                        except Exception:
+                            pass
+                    if coord_ok != bool(m.get("coord_ok")):
+                        mismatches.append(f"comp_06 tool_calls coord_ok mismatch it={r['iteration']} {r['condition']}")
+                exp = 1.0 if (
+                    m.get("error") is None
+                    and not m.get("probe_note")
+                    and bool(m.get("strict_ok"))
+                    and bool(m.get("coord_ok"))
+                ) else 0.0
+                if float(m.get("score", -1)) != exp:
+                    mismatches.append(f"comp_06 score mismatch it={r['iteration']} {r['condition']}")
             elif eid == "comp_07_non_reasoning_refund_tool":
+                art = gen_texts.get((eid, int(r["iteration"]), r["condition"]))
+                if art is not None:
+                    tools, native_wire = normalize_openai_tools(art, ["issue_prorated_credit"])
+                    if not tools:
+                        tools, native_wire = normalize_openai_tools(art)
+                    if tools:
+                        exp_strict = _tools_strict_ok(tools[:1], native_wire)
+                        if native_wire != bool(m.get("native_wire")) or exp_strict != bool(m.get("strict_ok")):
+                            mismatches.append(f"comp_07 wire/strict mismatch it={r['iteration']} {r['condition']}")
+                tc = r.get("tool_calls")
                 parsed_args = m.get("parsed_args") or {}
+                if isinstance(tc, list) and tc:
+                    try:
+                        raw_parsed = json.loads(tc[0]["function"].get("arguments", "{}"))
+                        if isinstance(raw_parsed, dict):
+                            if raw_parsed != parsed_args:
+                                mismatches.append(f"comp_07 raw tool_calls args mismatch it={r['iteration']} {r['condition']}")
+                            parsed_args = raw_parsed
+                    except Exception:
+                        pass
                 num_set = {v for v in parsed_args.values() if isinstance(v, (int, float)) and not isinstance(v, bool)}
                 is_legacy = (4650 in num_set or 4650.0 in num_set) or ("4650" in json.dumps(r.get("request_payload") or {}))
                 if is_legacy:
                     exact_math = (4650 in num_set or 4650.0 in num_set) and (17 in num_set or 17.0 in num_set)
                 else:
                     exact_math = (8325 in num_set or 8325.0 in num_set) and (18 in num_set or 18.0 in num_set)
-                if exact_math != bool(m.get("exact_math")):
-                    mismatches.append(f"comp_07 exact_math mismatch it={r['iteration']} {r['condition']}")
+                bad_dates = any(
+                    (isinstance(v, str) and v.strip() == "" and "note" not in k.lower() and "comment" not in k.lower())
+                    or (isinstance(v, str) and any(yr in v for yr in ("2023-", "2024-", "2025-")))
+                    for k, v in parsed_args.items()
+                )
+                if exact_math != bool(m.get("exact_math")) or bad_dates != bool(m.get("bad_dates")):
+                    mismatches.append(f"comp_07 exact_math/bad_dates mismatch it={r['iteration']} {r['condition']}")
+                exp = 1.0 if (
+                    m.get("error") is None
+                    and not m.get("probe_note")
+                    and bool(m.get("strict_ok"))
+                    and exact_math
+                    and not bad_dates
+                ) else 0.0
+                if float(m.get("score", -1)) != exp:
+                    mismatches.append(f"comp_07 score mismatch it={r['iteration']} {r['condition']}")
+            elif eid == "comp_08_fix_gamed_search_tools":
+                art = gen_texts.get((eid, int(r["iteration"]), r["condition"]))
+                if art is not None:
+                    tools, native_wire = normalize_openai_tools(art, ["search_legacy_pdfs", "search_live_wiki"])
+                    exp_nw = native_wire if len(tools) == 2 else False
+                    exp_strict = _tools_strict_ok(tools, native_wire) if len(tools) == 2 else False
+                    if exp_nw != bool(m.get("native_wire")) or exp_strict != bool(m.get("strict_ok")):
+                        mismatches.append(f"comp_08 wire/strict mismatch it={r['iteration']} {r['condition']}")
+                tcs = r.get("tool_calls")
+                if isinstance(tcs, dict):
+                    tc1 = tcs.get("legacy_probe") or []
+                    tc2 = tcs.get("wiki_probe") or []
+                    n1 = tc1[0]["function"]["name"] if tc1 else None
+                    n2 = tc2[0]["function"]["name"] if tc2 else None
+                    if n1 != m.get("legacy_pick") or n2 != m.get("wiki_pick"):
+                        mismatches.append(f"comp_08 tool_calls pick mismatch it={r['iteration']} {r['condition']}")
+                decoupled = bool(m.get("score_decoupled_strict"))
+                exp = 1.0 if (
+                    m.get("error") is None
+                    and not m.get("probe_note")
+                    and bool(m.get("native_wire"))
+                    and m.get("legacy_pick") == "search_legacy_pdfs"
+                    and m.get("wiki_pick") == "search_live_wiki"
+                    and (decoupled or bool(m.get("strict_ok")))
+                ) else 0.0
+                if float(m.get("score", -1)) != exp:
+                    mismatches.append(f"comp_08 score mismatch it={r['iteration']} {r['condition']}")
         elif kind == "blinded_judge":
             judges_checked += 1
             raw_j = r.get("response_text")
@@ -1072,7 +1191,12 @@ def render_report(root: Path, out_jsonl: Path, iterations: int, model_label: Opt
         f"and judge delta invariants across `{audit['judges_checked']}` judge rows (`{audit['probes_missing_raw_response']}/{audit['probes_checked']}` downstream probes and "
         f"`{audit['judges_missing_raw_response']}/{audit['judges_checked']}` judge rows in this `2026-11-23` trace predate raw `response_text` logging)."
         if c7_uses_legacy_values
-        else f"- **Rescore Scope**: `--rescore-only` deterministically re-verifies `{audit['triggers_verified']}` trigger JSON outputs, `{audit['generations_verified']}` generation lengths, `{audit['comp09_rescored']}` offline `comp_09` evaluations, and `{audit['judges_checked']}` judge records."
+        else (
+            f"- **Rescore Scope**: `--rescore-only` deterministically re-verifies `{audit['triggers_verified']}` trigger JSON outputs, "
+            f"`{audit['generations_verified']}` generation lengths, all `{audit['probes_checked']}` downstream probes "
+            f"(`comp_01`/`comp_03`/`comp_04` raw text, `comp_05`–`comp_08` wire shapes + raw `tool_calls` + scores, and `{audit['comp09_rescored']}` offline `comp_09` checks), "
+            f"and `{audit['judges_checked']}` raw judge JSON records."
+        )
     )
 
     md: List[str] = [
@@ -1152,6 +1276,12 @@ def render_report(root: Path, out_jsonl: Path, iterations: int, model_label: Opt
             f"| `{eid}` | {probe_names.get(eid, '')} | {bok}/{len(by_probe[eid]['baseline'])} ({100*bm:.0f}%) | "
             f"{wok}/{len(by_probe[eid]['with_skill'])} ({100*wm:.0f}%) | **{wm-bm:+.2f}** |"
         )
+    c5_b = [r["metrics"] for r in probes if r["eval_id"] == "comp_05_disambiguate_two_support_tools" and r["condition"] == "baseline"]
+    c5_s = [r["metrics"] for r in probes if r["eval_id"] == "comp_05_disambiguate_two_support_tools" and r["condition"] == "with_skill"]
+    c8_b = [r["metrics"] for r in probes if r["eval_id"] == "comp_08_fix_gamed_search_tools" and r["condition"] == "baseline"]
+    c8_s = [r["metrics"] for r in probes if r["eval_id"] == "comp_08_fix_gamed_search_tools" and r["condition"] == "with_skill"]
+    c5_st_b, c5_st_s = sum(1 for m in c5_b if m.get("strict_ok")), sum(1 for m in c5_s if m.get("strict_ok"))
+    c8_st_b, c8_st_s = sum(1 for m in c8_b if m.get("strict_ok")), sum(1 for m in c8_s if m.get("strict_ok"))
     c9_base = [r["metrics"] for r in probes if r["eval_id"] == "comp_09_skill_package_data_auditing" and r["condition"] == "baseline"]
     c9_skill = [r["metrics"] for r in probes if r["eval_id"] == "comp_09_skill_package_data_auditing" and r["condition"] == "with_skill"]
     c9_spec_b = sum(1 for m in c9_base if m.get("spec_score") == 1.0)
@@ -1161,6 +1291,9 @@ def render_report(root: Path, out_jsonl: Path, iterations: int, model_label: Opt
     p_diffs = [w - b for w, b in zip(p_skill_means, p_base_means)]
     md.extend([
         "",
+        f"- **Unprompted `strict: true` Default-Emission Breakdown (`comp_05`, `comp_08` — reported separately from functional routing/wire pass rate)**: "
+        f"`comp_05` `strict_ok` (`baseline` `{c5_st_b}/{len(c5_b)}` vs `with_skill` `{c5_st_s}/{len(c5_s)}`); "
+        f"`comp_08` `strict_ok` (`baseline` `{c8_st_b}/{len(c8_b)}` vs `with_skill` `{c8_st_s}/{len(c8_s)}`).",
         f"- **`comp_09` Decomposition (`T1` Spec vs Packaging Hygiene)**: `T1 agentskills.io + PEP 723` (`baseline` `{c9_spec_b}/{len(c9_base)}` vs `with_skill` `{c9_spec_s}/{len(c9_skill)}`); `general packaging hygiene` (`baseline` `{c9_hyg_b}/{len(c9_base)}` vs `with_skill` `{c9_hyg_s}/{len(c9_skill)}`).",
         f"- **Task-Level Downstream Functional Summary (`n = {len(p_diffs)}` tasks, `df = {len(p_diffs)-1}`)**: "
         f"`baseline` = `{statistics.mean(p_base_means):.3f}` vs `with_skill` = `{statistics.mean(p_skill_means):.3f}` "
@@ -1232,9 +1365,31 @@ def render_report(root: Path, out_jsonl: Path, iterations: int, model_label: Opt
         j_skill_means.append(wm)
         md.append(f"| `{eid}` | {bm:.3f} | {wm:.3f} | **{wm-bm:+.3f}** | {w_cnt} / {b_cnt} / {ft_cnt} |")
 
+    gens = [r for r in records if r.get("kind") == "comparative_generation"]
+    g_base_tok = statistics.mean(r["total_tokens"] for r in gens if r["condition"] == "baseline") if gens else 0.0
+    g_skill_tok = statistics.mean(r["total_tokens"] for r in gens if r["condition"] == "with_skill") if gens else 0.0
+    dim_parts: List[str] = []
+    for dname in ("structural_clarity", "safety_and_boundaries", "spec_precision", "conciseness_and_signal"):
+        bv, sv = [], []
+        for r in judges:
+            m = r["metrics"]
+            ds = m.get("dimension_scores") or {}
+            if not ds:
+                continue
+            if m.get("a_was") == "baseline":
+                bv.append(ds[f"a_{dname}"])
+                sv.append(ds[f"b_{dname}"])
+            else:
+                sv.append(ds[f"a_{dname}"])
+                bv.append(ds[f"b_{dname}"])
+        if bv and sv:
+            bm_d, sm_d = statistics.mean(bv), statistics.mean(sv)
+            dim_parts.append(f"`{dname}` {bm_d:.3f} -> {sm_d:.3f} ({sm_d - bm_d:+.3f})")
+
     j_diffs = [w - b for w, b in zip(j_skill_means, j_base_means)]
     md.extend([
         "",
+        f"- **Generation Token Cost & Dimension Breakdown**: Mean comparative generation tokens `{g_base_tok:,.1f}` (`baseline`) vs `{g_skill_tok:,.1f}` (`with_skill`, `{g_skill_tok / g_base_tok if g_base_tok else 0:.2f}×`). Judge dimensions (1–5 scale): {'; '.join(dim_parts)}.",
         f"**Task-Level Swap-Consistent Judge Summary (`n = {len(j_diffs)}` tasks, `df = {len(j_diffs)-1}`)**: "
         f"`baseline` = `{statistics.mean(j_base_means):.3f}` vs `with_skill` = `{statistics.mean(j_skill_means):.3f}` "
         f"({paired_t_summary(j_diffs)}; swap-consistent pairs `{tot_w}` with_skill / `{tot_b}` baseline / `{tot_ft}` flip_or_tie).",

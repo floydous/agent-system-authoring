@@ -1,6 +1,6 @@
 # Primary Source Verification Log
 
-**Audit Date**: 2026-11-22 (with 2026-11-23 JSON Schema validation-keyword addenda, 2026-11-26 Gemini `parametersJsonSchema` addendum, and 2026-11-27 gateway model-slug provenance record)  
+**Audit Date**: 2026-11-22 (with 2026-11-23 JSON Schema validation-keyword addenda, 2026-11-26 Gemini `parametersJsonSchema` addendum, 2026-11-27 gateway model-slug provenance record, and 2026-12-05 Gemini Interactions API / `VALIDATED` / REST `Schema` verification)  
 **Purpose**: Records primary-source verification for every specification, vendor document, and peer-reviewed paper cited in `agent-system-authoring`. Under the repository evidence policy, quantitative metrics may appear in the skill only if recomputed from `evidence/raw/` traces (`phase_a/`, `phase_b/`, `phase_c/`, `phase_d/`, `phase_e/`, `h08_particle1/`, `phase_f_nemo/`, `phase_f_ling/`, `phase_g_luna/`, `evals_v4/`, `pi_agent_eval/`) or present in retrieved source text below.
 
 ---
@@ -94,15 +94,17 @@
   - Also references `gpt-6-luna` and `gpt-6.2-astra` in `reasoning.md`.
 - **Remediations Applied**: Removed `"officially deprecates"`.
 
-### 2.5 Google Gemini / Vertex AI Structured Outputs & Function Calling (`R-TOOL-05`, `R-TOOL-06`, `R-TOOL-07`, `R-TOOL-10`)
-- **URL**: `https://aistudio.google.com/docs/structured-output`, `https://ai.google.dev/gemini-api/docs/structured-output`, & `https://ai.google.dev/gemini-api/docs/function-calling`
-- **Retrieved**: 2026-11-22, 2026-11-23 & 2026-11-26 (HTTP 200 direct fetch + web extraction)
-- **Verified Quotes**:
-  - Function declarations: passed with `name`, `description`, and either **`parametersJsonSchema`** (SDK: `parameters_json_schema`, standard JSON Schema object) or legacy **`parameters`** (`type`, `properties`, `required` array of mandatory parameter names — OpenAPI 3.0 subset). There is no OpenAI/Anthropic `"strict": true` toggle, and optional parameters are normally omitted from `required`.
-  - **`parametersJsonSchema` addendum (verified 2026-11-26)**: Standard JSON Schema support in `FunctionDeclaration.parametersJsonSchema` natively supports `pattern` (simple regexes), `minimum`, `maximum`, `anyOf`, `$ref`, `type: "null"`, and `additionalProperties: false`. Complex regexes or deeply nested state machines can still trigger `400 INVALID_ARGUMENT`.
-  - Legacy `parameters` (OpenAPI 3.0 subset, retrieved 2026-11-23): enforces `minimum` and `maximum` (for `number`/`integer`), `format` (such as `date-time`, `date`, `time` for `string`), and `minItems`/`maxItems` (for `array`); silently strips and ignores `minLength`, `maxLength`, `minProperties`, `maxProperties`, `uniqueItems`, `contains`, `minContains`, and `maxContains` during request normalization, and does not list `pattern` in the legacy OpenAPI subset.
+### 2.5 Google Gemini / Vertex AI Structured Outputs & Function Calling (`R-TOOL-05`, `R-TOOL-06`, `R-TOOL-07`, `R-TOOL-08`, `R-TOOL-10`)
+- **URL**: `https://ai.google.dev/gemini-api/docs/structured-output`, `https://ai.google.dev/gemini-api/docs/function-calling`, `https://ai.google.dev/api/caching`, & `https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/rest/Shared.Types/FunctionDeclaration`
+- **Retrieved**: 2026-11-22, 2026-11-23, 2026-11-26 & 2026-12-05 (live web extraction)
+- **Verified Quotes & API Surfaces**:
+  - **`GenerateContent` & Google Cloud / Vertex AI `FunctionDeclaration`**: Passed with `name`, `description`, and either **`parametersJsonSchema`** (SDK: `parameters_json_schema`, standard JSON Schema object, mutually exclusive with `parameters`) or **`parameters`** (`Schema` object, OpenAPI 3.0 subset). No `"strict": true` field; use `FunctionCallingConfig.mode = VALIDATED` for constrained schema adherence.
+  - **Gemini Developer Interactions API (`ai.google.dev/gemini-api/docs/function-calling`, verified 2026-12-05)**: Function tools declare `"type": "function"`, `"name"`, `"description"`, and `"parameters"` (JSON Schema object), with `generation_config: {"tool_choice": "validated"}` for constrained schema adherence. Best practices state: `"Tool Selection: Keep active set to 10-20 tools maximum"` and `"Once you pass roughly 20 to 30 tools, consider tool retrieval"` (`defer_loading: true` + `tool_search`).
+  - **Schema keyword behavior (verified 2026-12-05)**:
+    - `Schema` REST reference (`ai.google.dev/api/caching`) lists `minimum`, `maximum`, `format`, `minItems`, `maxItems`, `pattern`, `anyOf`, `minLength`, `maxLength`, `minProperties`, `maxProperties` as protobuf fields (Developer API `Schema` omits `$ref`).
+    - Structured Output & Interactions docs explicitly state: `"Unenforced constraints: minLength, maxLength, minProperties, maxProperties, uniqueItems, contains, minContains, and maxContains (and their snake_case variants) are not enforced by the constrained decoding grammar engine. ... the API automatically strips and ignores them during request normalization rather than returning an error. minItems and maxItems are enforced."`
   - Complex schema / `any`-mode limits: `"When you use any mode or define complex parameter schemas, the API compiles your function declarations into a state machine that constrains token generation. This state machine enforces limits on total states, branching paths, and nesting depth. If the combined complexity of your tools exceeds these limits, the API rejects the request with a 400 INVALID_ARGUMENT error."`
-  - Schema simplification guidance: `"Move non-structural rules to descriptions: Field description properties and system instructions guide the model without adding states to the output grammar."` Further advises: `"Split large tool sets and move rules to descriptions"`, `"Flatten nested objects and bound recursion"`, `"Reduce branching from optional fields, enums, and anyOf: ... Mark properties as required where possible and allow null values when a field can be empty"`, and `"Shorten property names and drop array bounds"`.
+  - Schema simplification guidance: `"Move non-structural rules to descriptions: Field description properties and system instructions guide the model without adding states to the output grammar."` Further advises: `"Split large tool sets and move rules to descriptions"`, `"Flatten nested objects and bound recursion"`, `"Reduce branching from optional fields, enums, and unions"`, and `"Shorten property names and drop array bounds"`.
   - Note: Google docs do NOT specify a `>20–50` enum cutoff or a `>30%` accuracy drop; both numbers were deleted.
 
 ---
@@ -148,9 +150,9 @@ Retrieved via live web extraction against `https://arxiv.org/abs/<id>` and web s
 
 Every live JSONL record in `evidence/raw/` (except legacy Phase C v1.1.0 records noted in `evidence/README.md`) records the exact gateway/router model slug used during execution. Architecture, lineage, and parameter-count descriptions cited in router catalogs are **gateway metadata**, not primary-source model-card snapshots retrieved in Sections 1–3:
 
-| Display Name Used in Reports | Exact Gateway / Router Slug in Traces | Trace Scope (`8,028` Benchmark + `490` Eval v4 + `85` Pi) | Provenance Note |
+| Display Name Used in Reports | Exact Gateway / Router Slug in Traces | Trace Scope (`8,028` Benchmark + `490` Eval v4 + `135` Pi) | Provenance Note |
 | :--- | :--- | :--- | :--- |
-| `GPT 6 Luna` | `cx/gpt-6-luna` | Phases A–E (`3,098`) + Phase G (`1,280`) + Eval v4 (`490`) + Pi (`85` sessions) | Model name `gpt-6-luna` also appears in retrieved OpenAI `reasoning.md` (Section 2.4). |
+| `GPT 6 Luna` | `cx/gpt-6-luna` | Phases A–E (`3,098`) + Phase G (`1,280`) + Eval v4 (`490`) + Pi (`135` sessions) | Model name `gpt-6-luna` also appears in retrieved OpenAI `reasoning.md` (Section 2.4). |
 | `Particle-1` | `openrouter/particle-ai/particle-1:free` | `H-08` replication (`950`) | Router slug verified directly in `raw/h08_particle1/results_H08-*.jsonl`; vendor/router lineage tag ("DeepSeek V4.1 Flash lineage") is unverified gateway metadata. |
 | `Nemotron 3.5 Lightning` | `openrouter/nvidia/nemotron-3.5-lightning:free` | Phase F Nemotron (`1,190`) | Router slug verified directly in `raw/phase_f_nemo/results_NEMO-*.jsonl`; architecture/size tag (`30B-A3B` Mamba-2 SSM hybrid) is unverified gateway/catalog metadata. |
 | `Ling 3.2 Flash` | `openrouter/inclusionai/ling-3.2-flash:free` | Phase F Ling (`1,510`) | Router slug verified directly in `raw/phase_f_ling/results_LING-*.jsonl`; architecture/size tag (`~560B-A25B` Hybrid-Linear KDA+MLA MoE) is unverified gateway/catalog metadata. |

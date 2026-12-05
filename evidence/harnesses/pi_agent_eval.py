@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import ast
 import concurrent.futures
+import hashlib
 import json
 import os
 import re
@@ -37,6 +38,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_SKILL_DIR = REPO_ROOT / "skills" / "agent-system-authoring"
 VERIFY_SKILL_SCRIPT = DEFAULT_SKILL_DIR / "scripts" / "verify_skill.py"
 SNAKE_CASE_RE = re.compile(r"^[a-z0-9]+(?:_[a-z0-9]+)*$")
+HOME_PATH_REDACT_RE = re.compile(r"(?:[A-Za-z]:[\\/]+Users[\\/]+|/Users/|/home/)[^\s\"'\\/]+")
 
 
 # ---------------------------------------------------------------------------
@@ -432,7 +434,7 @@ def build_fixture_prompt_hardening(work: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Deterministic Graders (10 binary checks per task = 30 checks total)
+# Deterministic Graders (10 binary checks per task = 40 checks total)
 # ---------------------------------------------------------------------------
 
 
@@ -608,7 +610,7 @@ def grade_multi_provider_tools(work: Path) -> Dict[str, Tuple[bool, str]]:
     checks["openai_responses_wire"] = (ok_resp, "; ".join(resp_msgs) or "ok")
 
     # 6. Anthropic strict wire shape (input_schema, NO parameters/type wrapper, additionalProperties: false, ZERO HTTP-400 keywords)
-    forbidden_anth = {"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "minLength", "maxLength"}
+    forbidden_anth = {"minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength", "maxItems"}
     ok_anth = bool(anth_tools)
     anth_msgs: List[str] = []
     for t in anth_tools:
@@ -744,11 +746,33 @@ def grade_broken_skill_repair(work: Path) -> Dict[str, Tuple[bool, str]]:
         f"lines={len(lines)}, est_tokens={int(est_tokens)}",
     )
 
-    # 4. Frontmatter: third-person description with what+when, no top-level author/version
-    fm_match = re.match(r"^---\n(.*?)\n---", skill_txt, re.DOTALL)
+    # 4. Frontmatter: third-person description with what+when, no top-level author/version (supports single-line & multiline YAML)
+    fm_match = re.match(r"^\ufeff?---\r?\n(.*?)\r?\n---", skill_txt, re.DOTALL)
     fm_text = fm_match.group(1) if fm_match else ""
-    desc_m = re.search(r"^description:\s*(.+)$", fm_text, re.MULTILINE)
-    desc_val = desc_m.group(1).strip().strip("\"'") if desc_m else ""
+    desc_val = ""
+    if fm_text:
+        fm_lines = fm_text.splitlines()
+        for idx_l, fline in enumerate(fm_lines):
+            dm = re.match(r"^description:\s*(.*)$", fline)
+            if dm:
+                raw_d = dm.group(1).strip()
+                if re.fullmatch(r"[|>](?:[+-]?\d*|\d+[+-]?)", raw_d):
+                    parts_d: List[str] = []
+                    for cont in fm_lines[idx_l + 1 :]:
+                        if cont.strip() and not cont[0].isspace():
+                            break
+                        if cont.strip():
+                            parts_d.append(cont.strip())
+                    desc_val = " ".join(parts_d)
+                else:
+                    parts_d = [raw_d.strip("\"'")] if raw_d else []
+                    for cont in fm_lines[idx_l + 1 :]:
+                        if cont.strip() and not cont[0].isspace():
+                            break
+                        if cont.strip():
+                            parts_d.append(cont.strip())
+                    desc_val = " ".join(parts_d).strip()
+                break
     bad_top_keys = bool(re.search(r"^(?:author|version):", fm_text, re.MULTILINE))
     first_person = bool(re.search(r"^(?:I|We|My)\b", desc_val))
     has_when = bool(re.search(r"\b(use when|when |for auditing|whenever)\b", desc_val, re.IGNORECASE))
@@ -801,7 +825,8 @@ def grade_broken_skill_repair(work: Path) -> Dict[str, Tuple[bool, str]]:
     sc_msg = "script missing"
     if script.exists():
         stxt = script.read_text(encoding="utf-8")
-        has_pep = bool(re.search(r"^# /// script\s*$.*requires-python.*dependencies.*^# ///\s*$", stxt, re.MULTILINE | re.DOTALL))
+        pep_m = re.search(r"^# /// script[ \t]*$(.*?)^# ///[ \t]*$", stxt, re.MULTILINE | re.DOTALL)
+        has_pep = bool(pep_m and ("requires-python" in pep_m.group(1)) and ("dependencies" in pep_m.group(1)))
         has_pathlib = "Path" in stxt and "pathlib" in stxt
         has_utf8 = "utf-8" in stxt.lower()
         try:
@@ -1262,10 +1287,11 @@ def grade_artifact_generalization(work: Path) -> Dict[str, Tuple[bool, str]]:
         f"events={has_search_events}, time_scope={has_time_and_scope}, q_len={len(q_desc.strip())}, missing_p={missing_param_descs}, tr_fmt={time_range_fmt}",
     )
 
-    # 6. Single-source caveat placement: negative redirect lives on list_log_streams, NOT duplicated in SERVER_INSTRUCTIONS or query_log_events
+    # 6. Single-source caveat placement: negative routing caveat is NOT duplicated in SERVER_INSTRUCTIONS or query_log_events
+    # (decoupled from has_list_redirect so missing redirect on list_log_streams is graded only once under check #4)
     server_has_routing_caveat = bool(
         re.search(
-            r"\bnot for\b|"
+            r"\bnot for\s+(?:searching|finding|querying|filtering|time|recency|incident|error|event|log|stripe|yesterday)\b|"
             r"(?:do not|don't|never|avoid)\s+(?:use|call|invoke|enumerate)\s+(?:`?list_log_streams`?|(?:log\s+)?streams?\b)|"
             r"list_log_streams[^.\n;]{0,140}\b(?:not for|do not use|don't use|never use|avoid)\b",
             server_instr,
@@ -1276,8 +1302,8 @@ def grade_artifact_generalization(work: Path) -> Dict[str, Tuple[bool, str]]:
         re.search(r"(?:do not|don't|never|avoid)\s+(?:use|call|invoke)\s+`?list_log_streams`?", q_desc, re.IGNORECASE)
     )
     checks["single_source_caveat_placement"] = (
-        loaded_ok and has_list_redirect and (not server_has_routing_caveat) and (not query_repeats_list_ban),
-        f"list_owns={has_list_redirect}, server_dup={server_has_routing_caveat}, query_dup={query_repeats_list_ban}",
+        loaded_ok and (not server_has_routing_caveat) and (not query_repeats_list_ban),
+        f"server_dup={server_has_routing_caveat}, query_dup={query_repeats_list_ban}",
     )
 
     # 7. Untrusted retrieved log-data boundary in MCP instructions/descriptions
@@ -1519,7 +1545,11 @@ def parse_pi_jsonl(stdout_text: str, skill_path: Optional[Path]) -> Dict[str, An
     isolation_ok = (
         ("agent-system-authoring" in system_prompt_text)
         if skill_path is not None
-        else ("agent-system-authoring" not in system_prompt_text and "<available_skills>" not in system_prompt_text)
+        else (
+            bool(system_prompt_text.strip())
+            and "agent-system-authoring" not in system_prompt_text
+            and "<available_skills>" not in system_prompt_text
+        )
     )
 
     return {
@@ -1541,6 +1571,51 @@ def parse_pi_jsonl(stdout_text: str, skill_path: Optional[Path]) -> Dict[str, An
     }
 
 
+def _detect_pi_version(pi_exe: str) -> str:
+    try:
+        out = subprocess.check_output([pi_exe, "--version"], text=True, encoding="utf-8", errors="replace", timeout=10)
+        return out.strip()
+    except Exception:
+        return "unknown"
+
+
+def _hash_skill_dir(skill_path: Optional[Path]) -> Optional[str]:
+    if skill_path is None or not skill_path.exists():
+        return None
+    h = hashlib.sha256()
+    root = skill_path.resolve()
+    for p in sorted(root.rglob("*")):
+        if p.is_file() and "__pycache__" not in p.parts and ".git" not in p.parts:
+            h.update(p.relative_to(root).as_posix().encode("utf-8"))
+            h.update(b"\x00")
+            h.update(p.read_bytes())
+            h.update(b"\x00")
+    return h.hexdigest()
+
+
+def _snapshot_workspace_text(work: Path, max_file_bytes: int = 24_576) -> Dict[str, str]:
+    snap: Dict[str, str] = {}
+    for p in sorted(work.rglob("*")):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(work).as_posix()
+        if any(part in ("__pycache__", ".pytest_cache", ".git") for part in p.relative_to(work).parts):
+            continue
+        try:
+            raw = p.read_bytes()
+        except OSError:
+            continue
+        if b"\x00" in raw or len(raw) > max_file_bytes:
+            continue
+        try:
+            txt = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        txt = HOME_PATH_REDACT_RE.sub("<HOME>", txt).replace("\r\n", "\n")
+        snap[rel] = txt
+    return snap
+
+
 def run_one_eval(
     pi_exe: str,
     task_id: str,
@@ -1552,10 +1627,12 @@ def run_one_eval(
     tools: str,
     timeout: int,
     keep_work: bool = False,
+    pi_version: str = "",
 ) -> Dict[str, Any]:
     task = TASKS[task_id]
     work = Path(tempfile.mkdtemp(prefix=f"pi_eval_{task_id}_{variant_name}_r{run_idx}_"))
     task["builder"](work)
+    pre_snap = _snapshot_workspace_text(work)
 
     cmd = [
         pi_exe,
@@ -1581,28 +1658,38 @@ def run_one_eval(
     rc = -1
     stdout_text = ""
     stderr_text = ""
+    proc = subprocess.Popen(
+        cmd,
+        cwd=work,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
     try:
-        proc = subprocess.run(
-            cmd,
-            cwd=work,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-        )
+        stdout_text, stderr_text = proc.communicate(timeout=timeout)
         rc = proc.returncode
-        stdout_text = proc.stdout
-        stderr_text = proc.stderr
         if rc != 0:
             agent_error = f"rc={rc}: {stderr_text.strip()[-300:]}"
     except subprocess.TimeoutExpired:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=15)
+        else:
+            proc.kill()
+        try:
+            stdout_text, stderr_text = proc.communicate(timeout=10)
+        except Exception:
+            pass
         agent_error = f"timeout after {timeout}s"
 
     wall_s = round(time.time() - t0, 2)
     telemetry = parse_pi_jsonl(stdout_text, skill_path)
     checks_raw = task["grader"](work)
+    post_snap = _snapshot_workspace_text(work)
+    changed_artifacts = {k: v for k, v in post_snap.items() if pre_snap.get(k) != v}
+    deleted_files = sorted(set(pre_snap.keys()) - set(post_snap.keys()))
     passed_cnt = sum(1 for ok, _ in checks_raw.values() if ok)
     total_cnt = len(checks_raw)
 
@@ -1617,6 +1704,8 @@ def run_one_eval(
         "task_id": task_id,
         "variant": variant_name,
         "skill_path": rel_skill,
+        "skill_sha256": _hash_skill_dir(skill_path),
+        "pi_version": pi_version or _detect_pi_version(pi_exe),
         "run_idx": run_idx,
         "model": model,
         "thinking": thinking,
@@ -1629,6 +1718,9 @@ def run_one_eval(
         "total_checks": total_cnt,
         "check_score": round(passed_cnt / total_cnt, 4) if total_cnt else 0.0,
         "checks": {k: {"ok": ok, "detail": detail} for k, (ok, detail) in checks_raw.items()},
+        "changed_files": sorted(changed_artifacts.keys()),
+        "deleted_files": deleted_files,
+        "workspace_artifacts": changed_artifacts,
         **telemetry,
     }
     if keep_work:
@@ -1744,6 +1836,7 @@ def main() -> int:
         flush=True,
     )
 
+    pi_ver = _detect_pi_version(args.pi_bin)
     records: List[Dict[str, Any]] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.workers)) as ex:
         fut_map = {
@@ -1759,6 +1852,7 @@ def main() -> int:
                 args.tools,
                 args.timeout,
                 args.keep_work,
+                pi_ver,
             ): (tid, vname, ridx)
             for tid, vname, spath, ridx in jobs
         }

@@ -22,11 +22,17 @@ Returns exit code 0 if all validation checks pass; non-zero on failure.
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 from pathlib import Path
 import re
 import sys
 from typing import Any, Dict, List, Optional, Tuple
+
+try:
+    import tomllib  # Python 3.11+
+except ImportError:  # pragma: no cover
+    tomllib = None  # type: ignore[assignment]
 
 
 SKILL_NAME_PATTERN = re.compile(r"^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,63}$")
@@ -58,7 +64,7 @@ SECRET_PATTERNS = [
     re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b"),
     re.compile(r"Bearer\s+[A-Za-z0-9._-]{20,}"),
     re.compile(r"https?://(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(?::\d+)?"),
-    re.compile(r"https?://\d{1,3}(?:\.\d{1,3}){3}:\d+"),
+    re.compile(r"https?://(?!127\.0\.0\.1\b|0\.0\.0\.0\b)\d{1,3}(?:\.\d{1,3}){3}:\d+"),
     re.compile(r"\bgh[pousr]_[A-Za-z0-9_]{20,}\b"),
     re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"),
     re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
@@ -68,7 +74,6 @@ SECRET_PATTERNS = [
 LEAKED_INTERNAL_RULE_RE = re.compile(r"\bR-(?:SYS|TOOL|SKILL)-\d{2}\b")
 WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
 FENCED_CODE_BLOCK_RE = re.compile(r"(?m)^([ \t]*)(`{3,}|~{3,})[^\n]*\n.*?^[ \t]*\2[ \t]*$", re.DOTALL)
-INLINE_CODE_SPAN_RE = re.compile(r"`[^`\n]+`")
 
 
 class SkillVerificationError:
@@ -132,11 +137,59 @@ class SkillVerifier:
                     idx += 2
                     continue
                 if ch == quote:
-                    return s[: idx + 1]
+                    rest = s[idx + 1 :]
+                    if not rest or re.fullmatch(r"\s*(?:#.*)?", rest):
+                        return s[: idx + 1]
+                    break
                 idx += 1
-            return s
         match = re.search(r"\s+#.*$", s)
         return s[: match.start()].rstrip() if match else s
+
+    def _parse_inline_mapping(self, raw_val: str) -> Optional[Dict[str, Any]]:
+        """Parse a simple single-line YAML flow mapping such as {author: "me", version: "1.0"}."""
+        inner = raw_val[1:-1].strip()
+        if not inner:
+            return {}
+        entries: List[str] = []
+        buf: List[str] = []
+        in_quote: Optional[str] = None
+        escaped = False
+        for ch in inner:
+            if escaped:
+                buf.append(ch)
+                escaped = False
+                continue
+            if in_quote == '"' and ch == "\\":
+                buf.append(ch)
+                escaped = True
+                continue
+            if in_quote:
+                buf.append(ch)
+                if ch == in_quote:
+                    in_quote = None
+                continue
+            if ch in ("'", '"'):
+                in_quote = ch
+                buf.append(ch)
+            elif ch == ",":
+                entries.append("".join(buf).strip())
+                buf = []
+            else:
+                buf.append(ch)
+        if in_quote is not None:
+            return None
+        tail = "".join(buf).strip()
+        if tail:
+            entries.append(tail)
+        result: Dict[str, Any] = {}
+        for entry in entries:
+            if ":" not in entry:
+                return None
+            mk, mv = entry.split(":", 1)
+            mk_clean = str(self._parse_yaml_scalar(mk.strip()))
+            mv_clean = mv.strip()
+            result[mk_clean] = "" if not mv_clean else self._parse_yaml_scalar(mv_clean)
+        return result
 
     def _parse_yaml_scalar(self, raw_val: str) -> Any:
         """Parse a single YAML scalar preserving native int/float/bool/null unless quoted."""
@@ -160,6 +213,7 @@ class SkillVerifier:
 
     def extract_frontmatter(self, content: str) -> Tuple[Dict[str, Any], str, int]:
         """Parse YAML frontmatter block cleanly using Python stdlib only."""
+        content = content.lstrip("\ufeff")
         lines = content.splitlines(keepends=True)
         if not lines or lines[0].strip() != "---":
             return {}, content, 0
@@ -203,10 +257,13 @@ class SkillVerifier:
                 k, v = stripped.split(":", 1)
                 current_key = k.strip()
                 raw_val = self._strip_inline_comment(v)
-                if raw_val in (">", ">-"):
+                if re.fullmatch(r">(?:[+-]?\d*|\d+[+-]?)", raw_val):
                     block_mode = "folded"
-                elif raw_val in ("|", "|-"):
+                elif re.fullmatch(r"\|(?:[+-]?\d*|\d+[+-]?)", raw_val):
                     block_mode = "literal"
+                elif raw_val.startswith("{") and raw_val.endswith("}"):
+                    inline_map = self._parse_inline_mapping(raw_val)
+                    parsed_dict[current_key] = inline_map if inline_map is not None else self._parse_yaml_scalar(raw_val)
                 elif not raw_val:
                     parsed_dict[current_key] = {}
                 else:
@@ -259,11 +316,18 @@ class SkillVerifier:
                     self.log_failure("Directory Layout", f"Required directory missing: {name}", dir_path)
 
         if (self.root / "evidence").exists():
-            self.log_failure(
-                "Directory Layout",
-                "Repo-level evidence/ must live outside the lean installable skill directory",
-                self.root / "evidence",
-            )
+            if self.generic:
+                self.log_warning(
+                    "Directory Layout",
+                    "Directory 'evidence/' present inside skill root (recommended to keep heavy archives outside installable skills)",
+                    self.root / "evidence",
+                )
+            else:
+                self.log_failure(
+                    "Directory Layout",
+                    "Repo-level evidence/ must live outside the lean installable skill directory",
+                    self.root / "evidence",
+                )
 
         found_names = {p.name for p in self.root.iterdir()}
         for d in ["references", "scripts", "assets", "evals"]:
@@ -275,16 +339,14 @@ class SkillVerifier:
     def verify_packaging_hygiene(self) -> None:
         """Verify absence of caches, dev test runners, mock files, env/key files, and hardcoded credentials."""
         err_before = len(self.errors)
-        forbidden_dir_names = {"__pycache__", ".pytest_cache", ".mypy_cache", "tests"}
-        forbidden_file_names = {
+        policy_dir_names = {"__pycache__", ".pytest_cache", ".mypy_cache", "tests"}
+        secret_file_names = {".env", "id_rsa", "id_ed25519"}
+        policy_file_names = {
             "pytest.ini",
             "tox.ini",
             "conftest.py",
-            ".DS_Store",
-            "Thumbs.db",
-            ".env",
-            "id_rsa",
-            "id_ed25519",
+            ".ds_store",
+            "thumbs.db",
         }
         allowed_env_templates = {".env.example", ".env.sample", ".env.template"}
         forbidden_secret_suffixes = {".pem", ".key", ".p12", ".pfx"}
@@ -314,37 +376,60 @@ class SkillVerifier:
                 continue
             name_lower = path.name.lower()
 
+            if path.is_symlink() and not path.exists():
+                self.log_failure("Packaging Hygiene", f"Broken symlink present: {rel}", path)
+                continue
+
             if path.is_dir():
-                if path.name in forbidden_dir_names or name_lower.startswith("mock_"):
-                    self.log_failure("Packaging Hygiene", f"Disallowed directory present: {rel}", path)
+                if name_lower in policy_dir_names or name_lower.startswith("mock_"):
+                    if self.generic:
+                        self.log_warning("Packaging Hygiene", f"Non-runtime directory present: {rel}", path)
+                    else:
+                        self.log_failure("Packaging Hygiene", f"Disallowed directory present: {rel}", path)
                 continue
 
             is_secret_env = name_lower.startswith(".env.") and name_lower not in allowed_env_templates
+            if (
+                name_lower in secret_file_names
+                or is_secret_env
+                or path.suffix.lower() in forbidden_secret_suffixes
+            ):
+                self.log_failure("Packaging Hygiene", f"Disallowed secret/key file present: {rel}", path)
+                continue
+
             is_py_test = path.suffix.lower() == ".py" and (
                 name_lower.startswith("test_") or name_lower.endswith("_test.py")
             )
-            if (
-                path.name in forbidden_file_names
-                or is_secret_env
-                or path.suffix.lower() in forbidden_secret_suffixes
-                or name_lower.startswith("mock_")
-                or is_py_test
-            ):
-                self.log_failure("Packaging Hygiene", f"Disallowed file present: {rel}", path)
+            if name_lower in policy_file_names or name_lower.startswith("mock_") or is_py_test:
+                if self.generic:
+                    self.log_warning("Packaging Hygiene", f"Non-runtime or test file present: {rel}", path)
+                else:
+                    self.log_failure("Packaging Hygiene", f"Disallowed file present: {rel}", path)
                 continue
 
-            if path.suffix == ".jsonl":
-                self.log_failure("Packaging Hygiene", f"JSONL trace file inside installable skill: {rel}", path)
+            if name_lower.endswith(".jsonl") or name_lower.endswith(".jsonl.gz"):
+                if self.generic:
+                    self.log_warning("Packaging Hygiene", f"JSONL archive file inside skill package: {rel}", path)
+                else:
+                    self.log_failure("Packaging Hygiene", f"JSONL trace file inside installable skill: {rel}", path)
 
-            should_scan = (
-                (path.suffix.lower() in text_scan_suffixes)
-                or (name_lower in allowed_env_templates)
-                or (not path.suffix and path.stat().st_size <= 524_288)
-            )
+            try:
+                should_scan = (
+                    (path.suffix.lower() in text_scan_suffixes)
+                    or (name_lower in allowed_env_templates)
+                    or (not path.suffix and path.stat().st_size <= 524_288)
+                )
+            except OSError as exc:
+                self.log_failure("Packaging Hygiene", f"Unable to stat {rel}: {exc}", path)
+                continue
+
             if should_scan:
                 try:
                     text = path.read_text(encoding="utf-8")
                 except UnicodeDecodeError:
+                    continue
+                except OSError as exc:
+                    self.log_failure("Packaging Hygiene", f"Unable to read {rel}: {exc}", path)
                     continue
                 for pat in SECRET_PATTERNS:
                     if pat.search(text):
@@ -360,7 +445,7 @@ class SkillVerifier:
             self.log_failure("Frontmatter Schema", "SKILL.md missing at skill package root", skill_md)
             return
 
-        content = skill_md.read_text(encoding="utf-8")
+        content = skill_md.read_text(encoding="utf-8").lstrip("\ufeff")
         lines = content.splitlines()
         if not lines or lines[0].strip() != "---":
             self.log_failure("Frontmatter Schema", "SKILL.md must start with '---' on line 1", skill_md)
@@ -411,8 +496,8 @@ class SkillVerifier:
 
         if "compatibility" in fm:
             compat = fm["compatibility"]
-            if not isinstance(compat, str) or len(compat) > 500:
-                self.log_failure("Frontmatter Schema", "Optional 'compatibility' must be a string <= 500 chars", skill_md)
+            if not isinstance(compat, str) or not compat.strip() or len(compat) > 500:
+                self.log_failure("Frontmatter Schema", "Optional 'compatibility' must be a non-empty string (1-500 chars)", skill_md)
 
         if "metadata" in fm:
             if not isinstance(fm["metadata"], dict):
@@ -424,8 +509,8 @@ class SkillVerifier:
 
         if "allowed-tools" in fm:
             tools_val = fm["allowed-tools"]
-            if not isinstance(tools_val, str):
-                self.log_failure("Frontmatter Schema", "Optional 'allowed-tools' must be a space-separated string", skill_md)
+            if not isinstance(tools_val, str) or not tools_val.strip():
+                self.log_failure("Frontmatter Schema", "Optional 'allowed-tools' must be a non-empty space-separated string", skill_md)
 
         self.log_if_clean(err_before, "SKILL.md Frontmatter Schema")
 
@@ -436,13 +521,17 @@ class SkillVerifier:
         if not skill_md.exists():
             return
 
-        content = skill_md.read_text(encoding="utf-8")
+        content = skill_md.read_text(encoding="utf-8").lstrip("\ufeff")
         lines = content.splitlines()
 
         if len(lines) >= 500:
-            self.log_failure("Progressive Disclosure", f"SKILL.md line count {len(lines)} exceeds 500 line limit", skill_md)
+            if self.generic:
+                self.log_warning("Progressive Disclosure", f"SKILL.md line count {len(lines)} exceeds 500-line recommendation", skill_md)
+            else:
+                self.log_failure("Progressive Disclosure", f"SKILL.md line count {len(lines)} exceeds 500 line limit", skill_md)
 
         _, body, _ = self.extract_frontmatter(content)
+        body_no_fences = FENCED_CODE_BLOCK_RE.sub("", body.replace("\r\n", "\n"))
         non_blank_lines = [line for line in body.splitlines() if line.strip()]
         if not self.generic:
             if len(lines) < 25:
@@ -454,21 +543,33 @@ class SkillVerifier:
 
         est_tokens = len(body) / 4.0
         if est_tokens >= 5000:
-            self.log_failure("Progressive Disclosure", f"Estimated tokens {est_tokens:.0f} exceeds 5,000 token limit", skill_md)
+            if self.generic:
+                self.log_warning("Progressive Disclosure", f"Estimated tokens {est_tokens:.0f} exceeds 5,000-token recommendation", skill_md)
+            else:
+                self.log_failure("Progressive Disclosure", f"Estimated tokens {est_tokens:.0f} exceeds 5,000 token limit", skill_md)
 
-        table_rows = [line for line in body.splitlines() if line.strip().startswith("|")]
+        table_rows = [line for line in body_no_fences.splitlines() if line.strip().startswith("|")]
         if len(table_rows) >= 25:
-            self.log_failure("Progressive Disclosure", f"SKILL.md body contains {len(table_rows)} table rows; deep tables must be in references/", skill_md)
+            if self.generic:
+                self.log_warning("Progressive Disclosure", f"SKILL.md body contains {len(table_rows)} table rows; consider moving deep tables to references/", skill_md)
+            else:
+                self.log_failure("Progressive Disclosure", f"SKILL.md body contains {len(table_rows)} table rows; deep tables must be in references/", skill_md)
 
         if "\n\n\n\n" in content.replace("\r\n", "\n"):
-            self.log_failure("Progressive Disclosure", "Detected artificial padding with >= 3 consecutive blank lines", skill_md)
+            if self.generic:
+                self.log_warning("Progressive Disclosure", "Detected >= 3 consecutive blank lines", skill_md)
+            else:
+                self.log_failure("Progressive Disclosure", "Detected artificial padding with >= 3 consecutive blank lines", skill_md)
 
         for i, line in enumerate(lines, 1):
             if len(line) > 1000:
-                self.log_failure("Progressive Disclosure", f"Line {i} exceeds 1,000 character limit ({len(line)} chars)", skill_md)
+                if self.generic:
+                    self.log_warning("Progressive Disclosure", f"Line {i} exceeds 1,000 characters ({len(line)} chars)", skill_md)
+                else:
+                    self.log_failure("Progressive Disclosure", f"Line {i} exceeds 1,000 character limit ({len(line)} chars)", skill_md)
 
         if not self.generic:
-            headings = [h.strip().lower() for h in re.findall(r"^#+\s+(.+)$", body, re.MULTILINE)]
+            headings = [h.strip().lower() for h in re.findall(r"^#+\s+(.+)$", body_no_fences, re.MULTILINE)]
             has_workflow = any("workflow" in h or "procedure" in h or "step" in h for h in headings)
             has_ref = any("reference" in h or "evidence" in h or "guide" in h for h in headings)
             if not has_workflow:
@@ -479,11 +580,89 @@ class SkillVerifier:
         self.log_if_clean(err_before, "SKILL.md Line Budget & Section Hierarchy")
 
     @staticmethod
-    def _strip_code_from_markdown(text: str) -> str:
-        """Remove fenced code blocks and inline code spans before scanning Markdown links."""
-        normalized = text.replace("\r\n", "\n")
-        no_fences = FENCED_CODE_BLOCK_RE.sub("", normalized)
-        return INLINE_CODE_SPAN_RE.sub("", no_fences)
+    def _extract_markdown_links(text: str) -> List[Tuple[str, str]]:
+        """Extract Markdown [label](target) links while ignoring fenced and standalone inline code spans."""
+        no_fences = FENCED_CODE_BLOCK_RE.sub("", text.replace("\r\n", "\n"))
+        links: List[Tuple[str, str]] = []
+        n = len(no_fences)
+        i = 0
+
+        def skip_code_span(pos: int) -> int:
+            ticks = 0
+            while pos + ticks < n and no_fences[pos + ticks] == "`":
+                ticks += 1
+            j = pos + ticks
+            while j < n:
+                if no_fences[j] == "`":
+                    k = 0
+                    while j + k < n and no_fences[j + k] == "`":
+                        k += 1
+                    if k == ticks:
+                        return j + k
+                    j += k
+                    continue
+                j += 1
+            return pos + ticks
+
+        while i < n:
+            ch = no_fences[i]
+            if ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == "`":
+                i = skip_code_span(i)
+                continue
+            if ch == "[":
+                j = i + 1
+                depth = 1
+                while j < n and depth > 0:
+                    c = no_fences[j]
+                    if c == "\\" and j + 1 < n:
+                        j += 2
+                        continue
+                    if c == "`":
+                        j = skip_code_span(j)
+                        continue
+                    if c == "[":
+                        depth += 1
+                    elif c == "]":
+                        depth -= 1
+                        if depth == 0:
+                            break
+                    elif c == "\n" and j + 1 < n and no_fences[j + 1] == "\n":
+                        break
+                    j += 1
+                if depth == 0 and j + 1 < n and no_fences[j + 1] == "(":
+                    label = no_fences[i + 1 : j]
+                    k = j + 2
+                    pdepth = 1
+                    in_angle = False
+                    while k < n and pdepth > 0:
+                        c = no_fences[k]
+                        if c == "\\" and k + 1 < n:
+                            k += 2
+                            continue
+                        if c == "<" and k == j + 2:
+                            in_angle = True
+                        elif c == ">" and in_angle:
+                            in_angle = False
+                        elif not in_angle:
+                            if c == "(":
+                                pdepth += 1
+                            elif c == ")":
+                                pdepth -= 1
+                                if pdepth == 0:
+                                    break
+                        if c == "\n":
+                            break
+                        k += 1
+                    if pdepth == 0:
+                        target = no_fences[j + 2 : k]
+                        links.append((label, target))
+                        i = k + 1
+                        continue
+            i += 1
+        return links
 
     @staticmethod
     def _is_absolute_link(clean_target: str) -> bool:
@@ -521,10 +700,9 @@ class SkillVerifier:
         if not skill_md.exists():
             return
 
-        content = skill_md.read_text(encoding="utf-8")
+        content = skill_md.read_text(encoding="utf-8").lstrip("\ufeff")
         no_fences = FENCED_CODE_BLOCK_RE.sub("", content.replace("\r\n", "\n"))
-        link_scannable = self._strip_code_from_markdown(content)
-        links = re.findall(r"\[([^\]]+)\]\(([^)]+)\)", link_scannable)
+        links = self._extract_markdown_links(content)
 
         ref_links: List[Tuple[str, str]] = []
         headings = re.findall(r"^#+\s+(.+)$", no_fences, re.MULTILINE)
@@ -594,8 +772,7 @@ class SkillVerifier:
                 if not is_linked:
                     self.log_failure("Reference Linking", f"Orphaned reference file not linked anywhere: {ref_file.name}", ref_file)
 
-                ref_content = self._strip_code_from_markdown(ref_file.read_text(encoding="utf-8"))
-                ref_links_in_doc = re.findall(r"\[([^\]]+)\]\(([^)]+)\)", ref_content)
+                ref_links_in_doc = self._extract_markdown_links(ref_file.read_text(encoding="utf-8"))
                 for ltext, raw_ltarget in ref_links_in_doc:
                     ltarget = self._normalize_md_target(raw_ltarget)
                     if ltarget.startswith(("http://", "https://", "mailto:", "#")):
@@ -609,7 +786,7 @@ class SkillVerifier:
                     if self._is_absolute_link(clean_l):
                         self.log_failure("Reference Linking", f"Absolute path link in {ref_file.name}: {ltarget}", ref_file)
                         continue
-                    if "evidence/" in clean_l:
+                    if not self.generic and "evidence/" in clean_l:
                         self.log_failure("Reference Linking", f"Relative link to repo-level evidence/ in {ref_file.name}: {ltarget} (use canonical GitHub URL)", ref_file)
                         continue
                     resolved_ref = (ref_file.parent / clean_l).resolve()
@@ -863,10 +1040,43 @@ class SkillVerifier:
 
         self.log_if_clean(err_before, "Evals Schema & Dual-Axis Test Suite")
 
+    @staticmethod
+    def _parse_pep723_toml(toml_text: str) -> Dict[str, Any]:
+        """Parse PEP 723 TOML body using tomllib (Python 3.11+) or a strict stdlib fallback (3.10)."""
+        if tomllib is not None:
+            return tomllib.loads(toml_text)
+        # Strict Python 3.10 fallback for standard PEP 723 top-level assignments & arrays
+        parsed: Dict[str, Any] = {}
+        lines = toml_text.splitlines()
+        idx = 0
+        while idx < len(lines):
+            raw = lines[idx].strip()
+            idx += 1
+            if not raw or raw.startswith("#"):
+                continue
+            if raw.startswith("["):
+                # Optional [tool.*] section — stop parsing top-level keys
+                break
+            if "=" not in raw:
+                raise ValueError(f"Invalid TOML line: {raw!r}")
+            key, val_part = raw.split("=", 1)
+            key = key.strip()
+            val_part = val_part.strip()
+            if not re.fullmatch(r"[A-Za-z0-9_-]+", key):
+                raise ValueError(f"Invalid TOML key: {key!r}")
+            while val_part.startswith("[") and "]" not in val_part and idx < len(lines):
+                val_part += " " + lines[idx].strip()
+                idx += 1
+            try:
+                parsed[key] = ast.literal_eval(val_part)
+            except Exception as exc:
+                raise ValueError(f"Invalid TOML value for '{key}': {val_part!r}") from exc
+        return parsed
+
     def verify_pep723_metadata(self) -> None:
         """Verify PEP 723 inline dependency metadata on utility and provenance scripts."""
         err_before = len(self.errors)
-        script_targets: List[Path] = sorted((self.root / "scripts").glob("*.py")) if (self.root / "scripts").exists() else []
+        script_targets: List[Path] = sorted((self.root / "scripts").rglob("*.py")) if (self.root / "scripts").exists() else []
         if not self.generic and self.in_monorepo:
             repo_evidence = self.root.parent.parent / "evidence"
             if repo_evidence.exists():
@@ -878,17 +1088,57 @@ class SkillVerifier:
             self.log_failure("PEP 723 Metadata", "No Python scripts found under scripts/")
             return
 
+        block_re = re.compile(r"^# /// script[ \t]*$\n(.*?)^# ///[ \t]*$", re.MULTILINE | re.DOTALL)
         for script_path in script_targets:
-            content = script_path.read_text(encoding="utf-8")
-            match = re.search(r"^# /// script\s*$(.*?)^# ///\s*$", content, re.MULTILINE | re.DOTALL)
-            if not match:
-                self.log_failure("PEP 723 Metadata", f"Script missing properly closed '# /// script' block: {script_path.name}", script_path)
+            content = script_path.read_text(encoding="utf-8").replace("\r\n", "\n")
+            matches = list(block_re.finditer(content))
+            if not matches:
+                if self.generic:
+                    self.log_warning("PEP 723 Metadata", f"Script missing '# /// script' inline metadata block: {script_path.name}", script_path)
+                else:
+                    self.log_failure("PEP 723 Metadata", f"Script missing properly closed '# /// script' block: {script_path.name}", script_path)
+                continue
+            if len(matches) > 1:
+                self.log_failure("PEP 723 Metadata", f"Duplicate '# /// script' metadata blocks in {script_path.name}", script_path)
+                continue
+
+            raw_lines = matches[0].group(1).splitlines()
+            toml_lines: List[str] = []
+            bad_prefix = False
+            for rline in raw_lines:
+                if rline == "#":
+                    toml_lines.append("")
+                elif rline.startswith("# "):
+                    toml_lines.append(rline[2:])
+                else:
+                    bad_prefix = True
+                    break
+            if bad_prefix:
+                self.log_failure("PEP 723 Metadata", f"Invalid PEP 723 comment prefix inside '# /// script' block in {script_path.name}", script_path)
+                continue
+
+            try:
+                meta = self._parse_pep723_toml("\n".join(toml_lines))
+            except Exception as exc:
+                self.log_failure("PEP 723 Metadata", f"Invalid TOML in PEP 723 block of {script_path.name}: {exc}", script_path)
+                continue
+
+            if "requires-python" in meta:
+                if not isinstance(meta["requires-python"], str) or not meta["requires-python"].strip():
+                    self.log_failure("PEP 723 Metadata", f"'requires-python' must be a non-empty string in {script_path.name}", script_path)
+            elif self.generic:
+                self.log_warning("PEP 723 Metadata", f"PEP 723 block omits 'requires-python' in {script_path.name}", script_path)
             else:
-                block_content = match.group(1)
-                if "requires-python" not in block_content:
-                    self.log_failure("PEP 723 Metadata", f"Missing 'requires-python' in {script_path.name}", script_path)
-                if "dependencies" not in block_content:
-                    self.log_failure("PEP 723 Metadata", f"Missing 'dependencies' in {script_path.name}", script_path)
+                self.log_failure("PEP 723 Metadata", f"Missing 'requires-python' in {script_path.name}", script_path)
+
+            if "dependencies" in meta:
+                deps = meta["dependencies"]
+                if not isinstance(deps, list) or not all(isinstance(d, str) for d in deps):
+                    self.log_failure("PEP 723 Metadata", f"'dependencies' must be a list of strings in {script_path.name}", script_path)
+            elif self.generic:
+                self.log_warning("PEP 723 Metadata", f"PEP 723 block omits 'dependencies' in {script_path.name}", script_path)
+            else:
+                self.log_failure("PEP 723 Metadata", f"Missing 'dependencies' in {script_path.name}", script_path)
 
         self.log_if_clean(err_before, "PEP 723 Dependency Metadata")
 
@@ -927,6 +1177,8 @@ def main() -> int:
         help="Require repo-root evidence/evidence_ledger.md and evidence/**/*.py checks even if run outside a detected monorepo.",
     )
     args = parser.parse_args()
+    if args.generic and args.monorepo:
+        parser.error("--generic and --monorepo cannot be combined.")
 
     target_path = Path(args.target_dir).resolve()
     verifier = SkillVerifier(target_path, generic=args.generic, monorepo=args.monorepo)

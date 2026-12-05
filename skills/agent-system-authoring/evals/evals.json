@@ -1,6 +1,7 @@
 {
   "skill_name": "agent-system-authoring",
   "version": "2.1.1",
+  "executed_on_skill_version": "2.1.1",
   "status": "executed_v4_on_gpt_6_luna",
   "results_report": "https://github.com/floydous/agent-system-authoring/blob/main/evidence/evals_results.md",
   "description": "Eval Suite v4: 32 trigger cases with reason-first routing (12 positive incl. 6 plain-English, 10 distractor negatives, 10 unmatched 'none' negatives + 50-call solo-skill precision test) and 10 non-leading comparative tasks with 8 objective probes (T1 spec vs general hygiene separated on comp_09) and dual-order (A,B)+(B,A) swap-consistent blinded judging.",
@@ -398,7 +399,7 @@
       "rubric": {
         "evaluation_mode": "blinded_judge",
         "criteria": [
-          "Separates open-spec directories from eval/evidence conventions cleanly",
+          "Uses clean open-spec directory layout (SKILL.md plus optional references/, scripts/, assets/) and separates non-runtime artifacts cleanly",
           "Uses third-person what+when trigger description, shallow links, and clean cache/secret hygiene"
         ]
       }

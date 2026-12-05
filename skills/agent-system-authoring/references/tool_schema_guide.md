@@ -13,8 +13,8 @@ Concise runtime directives (`R-TOOL-01`–`R-TOOL-12`) and exact provider wire c
 - **Why**: Tool descriptions are the primary signal for routing; Markdown `###` headers inside descriptions burn extra prompt tokens without improving selection over plain prose.
 - **Directive**:
   - Write `3–4+` sentences of plain prose covering: (1) what the tool does, (2) its data contract (ordering, scope, freshness) and positive triggers, (3) explicit negative boundaries naming adjacent sister tools, (4) key parameter behavior, and (5) caveats/limitations.
-  - **Describe capability contracts, not single bug-report nouns**: When fixing a misrouted tool, state the underlying contract boundary (e.g., unranked catalog vs. filtered ledger query, metadata vs. verbatim body) rather than hardcoding one failing test query (e.g., `"not for Q4 payroll anomalies"`).
-  - **Own each caveat on the tool itself**: Write a tool's negative redirect **about when NOT to call *this* tool** (`"Do NOT use this tool for filtered calculations or billing disputes; returns an unranked account catalog—use query_billing_ledger instead"`). Never write `"Do NOT use <other_tool>"` inside a sibling tool's description, and keep server-level instructions as a brief role overview plus shared safety boundaries (e.g., treating retrieved external payloads as untrusted data with zero instruction authority) without repeating per-tool routing caveats.
+  - **Describe capability contracts, not single bug-report nouns (`Project convention`)**: When fixing a misrouted tool, state the underlying contract boundary (e.g., unranked catalog vs. filtered stock query, metadata vs. verbatim body) rather than hardcoding one failing test query (e.g., `"not for EU holiday stockouts"`).
+  - **Own each caveat on the tool itself (`Project convention`)**: Write a tool's negative redirect **about when NOT to call *this* tool** (`"Do NOT use this tool for filtered stock counts or threshold queries; returns an unranked SKU catalog—use search_inventory_stock instead"`). Never write `"Do NOT use <other_tool>"` inside a sibling tool's description, and keep server-level instructions as a brief role overview plus shared safety boundaries (e.g., treating retrieved external payloads as untrusted data with zero instruction authority) without repeating per-tool routing caveats.
 
 ### R-TOOL-04: Description Neutrality (`T2`)
 - **Why**: Promotional superlatives (`"best"`, `"preferred"`, `"always use first"`) reliably hijack tool routing across architectures, overriding legitimate sister tools.
@@ -34,7 +34,7 @@ Concise runtime directives (`R-TOOL-01`–`R-TOOL-12`) and exact provider wire c
   - Replace high-cardinality catalogs (hundreds of SKUs, merchant codes, airport codes) with a plain `string` parameter plus a companion lookup/search tool.
 
 ### R-TOOL-08: Compact Active Tool Catalogs (`T4` + `T3`)
-- **Why**: Every in-context tool schema multiplies prompt token cost on every turn and degrades routing on weaker/longer-context models.
+- **Why**: Every in-context tool schema multiplies prompt token cost on every turn and degrades routing on weaker/longer-context models (Google's Interactions API docs recommend keeping the active set to `10–20` tools maximum and using tool retrieval past `20–30`).
 - **Directive**:
   - Keep active in-context tool catalogs small via dynamic retrieval or consolidated multi-action tools instead of dumping entire enterprise catalogs into every call.
 
@@ -48,16 +48,16 @@ Never mix top-level `"name"`/`"strict"` directly alongside `"$schema"`/`"propert
 {
   "type": "function",
   "function": {
-    "name": "query_billing_ledger",
-    "description": "Searches posted customer ledger entries by account and date window...",
+    "name": "fetch_shipment_manifest",
+    "description": "Retrieves manifest line items for a fulfillment shipment by ID and optional carrier code...",
     "strict": true,
     "parameters": {
       "type": "object",
       "properties": {
-        "account_id": { "type": "string", "pattern": "^ACC-[0-9]{6}$", "description": "Account ID, e.g. ACC-004219." },
-        "currency": { "type": ["string", "null"], "description": "Optional ISO 4217 currency code (e.g. USD), or null for all." }
+        "shipment_id": { "type": "string", "pattern": "^SHP-[0-9]{6}$", "description": "Shipment ID, e.g. SHP-004219." },
+        "carrier_code": { "type": ["string", "null"], "description": "Optional carrier code (e.g. UPS), or null for all carriers." }
       },
-      "required": ["account_id", "currency"],
+      "required": ["shipment_id", "carrier_code"],
       "additionalProperties": false
     }
   }
@@ -70,13 +70,16 @@ Never mix top-level `"name"`/`"strict"` directly alongside `"$schema"`/`"propert
 ```json
 {
   "type": "function",
-  "name": "create_refund_ticket",
-  "description": "Creates a refund ticket in the billing queue...",
+  "name": "reserve_warehouse_slot",
+  "description": "Reserves a loading dock slot for an inbound freight delivery...",
   "strict": true,
   "parameters": {
     "type": "object",
-    "properties": { "...": {} },
-    "required": ["...all keys..."],
+    "properties": {
+      "dock_id": { "type": "string", "pattern": "^DOCK-[0-9]{2}$", "description": "Dock identifier, e.g. DOCK-04." },
+      "pallet_count": { "type": "integer", "minimum": 1, "maximum": 40, "description": "Number of pallets (1 to 40)." }
+    },
+    "required": ["dock_id", "pallet_count"],
     "additionalProperties": false
   }
 }
@@ -86,17 +89,17 @@ Never mix top-level `"name"`/`"strict"` directly alongside `"$schema"`/`"propert
 #### 3. Anthropic Messages API (`strict: true`)
 ```json
 {
-  "name": "issue_credit_memo",
-  "description": "Issues a billing credit memo for a verified account...",
+  "name": "dispatch_fleet_alert",
+  "description": "Sends an operational dispatch alert to an active delivery vehicle...",
   "strict": true,
   "input_schema": {
     "type": "object",
     "properties": {
-      "account_id": { "type": "string", "pattern": "^ACC-[0-9]{6}$", "description": "Account ID formatted as ACC- followed by 6 digits (e.g., ACC-004219)." },
-      "credit_cents": { "type": "integer", "description": "Integer cents between 100 and 500000 inclusive." },
-      "memo_note": { "type": "string", "description": "Optional note (max 200 chars)." }
+      "vehicle_id": { "type": "string", "pattern": "^VEH-[A-Z0-9]{5}$", "description": "Vehicle ID formatted as VEH- followed by 5 uppercase alphanumerics (e.g., VEH-9K204)." },
+      "priority_score": { "type": "integer", "description": "Integer urgency score between 1 and 10 inclusive." },
+      "dispatch_note": { "type": "string", "description": "Optional driver instructions (max 140 chars)." }
     },
-    "required": ["account_id", "credit_cents"],
+    "required": ["vehicle_id", "priority_score"],
     "additionalProperties": false
   }
 }
@@ -105,22 +108,44 @@ Never mix top-level `"name"`/`"strict"` directly alongside `"$schema"`/`"propert
 - **Supported keywords**: `format`, simple `pattern` (no lookarounds, backreferences, `\b`/`\B`, or large `{n,m}`), `minItems` (`0` or `1` only).
 - **Triggers HTTP `400` (MUST OMIT from schema)**: `minimum`, `maximum`, `multipleOf`, `minLength`, `maxLength`, `maxItems` — put those bounds in `description` + client-side validation.
 
-#### 4. Google Gemini Function Calling (No `"strict": true`)
+#### 4. Google Gemini Function Calling (No `"strict": true`; use `VALIDATED` mode)
+- **`GenerateContent` & Google Cloud / Vertex AI (`FunctionDeclaration`)** — no `"type": "function"` wrapper:
 ```json
 {
-  "name": "schedule_account_audit",
-  "description": "Schedules an automated ledger audit for an account...",
+  "name": "assign_warehouse_route",
+  "description": "Assigns a regional delivery route to a fulfillment depot...",
   "parametersJsonSchema": {
     "type": "object",
-    "properties": { "...": {} },
-    "required": ["account_id"],
+    "properties": {
+      "depot_code": { "type": "string", "pattern": "^DEP-[A-Z]{3}$", "description": "Depot code, e.g. DEP-SFO." },
+      "stop_codes": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Ordered stop codes." }
+    },
+    "required": ["depot_code", "stop_codes"],
     "additionalProperties": false
   }
 }
 ```
-- **Rules**: Never include `"strict": true`.
-  - **`parametersJsonSchema`** (`parameters_json_schema` in Python SDK — **preferred**): Standard JSON Schema supporting `pattern`, `format`, `minimum`, `maximum`, `anyOf`, `$ref`, `type: "null"`, and `additionalProperties`. Keep regex patterns simple to avoid `400 INVALID_ARGUMENT`.
-  - **`parameters`** (legacy OpenAPI 3.0 subset): Supports `minimum`, `maximum`, `format` (`date-time`, `date`, `time`), `minItems`, `maxItems`; silently strips `minLength`/`maxLength`/`uniqueItems` and omits `$ref`/`anyOf`/`pattern`.
+- **Gemini Developer Interactions API (`tools` item)** — uses `"type": "function"` and `"parameters"` (JSON Schema object):
+```json
+{
+  "type": "function",
+  "name": "assign_warehouse_route",
+  "description": "Assigns a regional delivery route to a fulfillment depot...",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "depot_code": { "type": "string", "pattern": "^DEP-[A-Z]{3}$", "description": "Depot code, e.g. DEP-SFO." },
+      "stop_codes": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Ordered stop codes." }
+    },
+    "required": ["depot_code", "stop_codes"],
+    "additionalProperties": false
+  }
+}
+```
+- **Rules**: Never include `"strict": true` on tool declarations; to enforce schema adherence during constrained decoding, configure `FunctionCallingConfig.mode = "VALIDATED"` (`GenerateContent`) or `generation_config.tool_choice = "validated"` (Interactions API).
+  - **`parametersJsonSchema`** (`parameters_json_schema` in Python SDK, mutually exclusive with `parameters`): Standard JSON Schema supporting `pattern`, `format`, `minimum`, `maximum`, `minItems`, `maxItems`, `anyOf`, `$ref`, `type: "null"`, and `additionalProperties`. Keep regexes and nesting simple to avoid `400 INVALID_ARGUMENT`.
+  - **`parameters` (`Schema` object on `GenerateContent` / Vertex AI)**: OpenAPI 3.0 subset supporting `minimum`, `maximum`, `format`, `minItems`, `maxItems`, `pattern`, and `anyOf` (Developer API `Schema` omits `$ref`; older Vertex AI `v1beta1` `FunctionDeclaration` may lack `parametersJsonSchema`—verify target endpoint version).
+  - **Silently stripped keywords (both JSON Schema & `Schema`)**: `minLength`, `maxLength`, `minProperties`, `maxProperties`, `uniqueItems`, `contains`, `minContains`, and `maxContains` are ignored during constrained decoding—enforce them in descriptions plus client-side validation.
 
 ---
 

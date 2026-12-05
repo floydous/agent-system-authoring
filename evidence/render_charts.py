@@ -318,67 +318,122 @@ def _build_dumbbell_svg(rows: list[dict], t: dict) -> str:
         bx0, bx1 = x_of(b_lo), x_of(b_hi)
         ax0, ax1 = x_of(a_lo), x_of(a_hi)
 
-        # Sharp 4px architectural bars (min width 10px for single-point values)
+        # Sharp architectural bars (min width 10px for single-point values)
         half_h = 5.0
         rx = 3.0
         b_left, b_right = bx0 - half_h, bx1 + half_h
         a_left, a_right = ax0 - half_h, ax1 + half_h
+        overlaps = (b_right + 14.0 > a_left) if is_right else (a_right + 14.0 > b_left)
 
-        if is_right:
-            s_start = b_right + 3.0
-            s_end = a_left - 5.0
-            tip_x = a_left - 3.5
-            wing_x = tip_x - 6.5
-        else:
-            s_start = b_left - 3.0
-            s_end = a_right + 5.0
-            tip_x = a_right + 3.5
-            wing_x = tip_x + 6.5
-
-        parts.append(
-            f'<line x1="{s_start:.1f}" y1="{cy:.1f}" x2="{s_end:.1f}" y2="{cy:.1f}" '
-            f'stroke="{col}" stroke-width="2" stroke-linecap="round"/>'
-        )
-        parts.append(
-            f'<polyline points="{wing_x:.1f},{cy - 4.2:.1f} {tip_x:.1f},{cy:.1f} {wing_x:.1f},{cy + 4.2:.1f}" '
-            f'fill="none" stroke="{col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
-        )
-
-        # Baseline hollow bar (flat ground fill + muted ink stroke, zero tint/blur)
-        parts.append(
-            f'<rect x="{b_left:.1f}" y="{cy - half_h:.1f}" '
-            f'width="{b_right - b_left:.1f}" height="{2 * half_h:.1f}" '
-            f'rx="{rx}" fill="{t["base_fill"]}" stroke="{t["base_stroke"]}" stroke-width="1.75"/>'
-        )
-
-        # Intervention solid bar (flat ink/accent, zero neon halo)
-        parts.append(
-            f'<rect x="{a_left:.1f}" y="{cy - half_h:.1f}" '
-            f'width="{a_right - a_left:.1f}" height="{2 * half_h:.1f}" '
-            f'rx="{rx}" fill="{col}"/>'
-        )
-
-        # Direct endpoint labels (>= 13px Geist Mono, always outside bars -> zero collisions)
         b_label = _fmt_range(b_lo, b_hi)
         a_label = _fmt_range(a_lo, a_hi)
-        if is_right:
+
+        if overlaps:
+            # Vertically separate overlapping Before/After range bars with a crisp mid-band directional arrow
+            half_ov = 4.2
+            cy_b = cy - 11.5
+            cy_a = cy + 11.5
+            b_mid = 0.5 * (b_left + b_right)
+            a_mid = 0.5 * (a_left + a_right)
+            if is_right:
+                s_start, s_end = b_mid, a_mid - 2.0
+                tip_x = a_mid
+                wing_x = tip_x - 6.0
+            else:
+                s_start, s_end = b_mid, a_mid + 2.0
+                tip_x = a_mid
+                wing_x = tip_x + 6.0
+
             parts.append(
-                f'<text x="{b_left - 10:.1f}" y="{cy + 4.5:.1f}" text-anchor="end" '
-                f'font-family="{font_mono}" font-size="13.5" font-weight="400" fill="{t["muted"]}">{b_label}</text>'
+                f'<line x1="{s_start:.1f}" y1="{cy:.1f}" x2="{s_end:.1f}" y2="{cy:.1f}" '
+                f'stroke="{col}" stroke-width="2" stroke-linecap="round"/>'
             )
             parts.append(
-                f'<text x="{a_right + 10:.1f}" y="{cy + 4.5:.1f}" text-anchor="start" '
-                f'font-family="{font_mono}" font-size="13.5" font-weight="500" fill="{col_txt}">{a_label}</text>'
+                f'<polyline points="{wing_x:.1f},{cy - 3.8:.1f} {tip_x:.1f},{cy:.1f} {wing_x:.1f},{cy + 3.8:.1f}" '
+                f'fill="none" stroke="{col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
             )
+            parts.append(
+                f'<rect x="{b_left:.1f}" y="{cy_b - half_ov:.1f}" '
+                f'width="{b_right - b_left:.1f}" height="{2 * half_ov:.1f}" '
+                f'rx="{rx}" fill="{t["base_fill"]}" stroke="{t["base_stroke"]}" stroke-width="1.75"/>'
+            )
+            parts.append(
+                f'<rect x="{a_left:.1f}" y="{cy_a - half_ov:.1f}" '
+                f'width="{a_right - a_left:.1f}" height="{2 * half_ov:.1f}" '
+                f'rx="{rx}" fill="{col}"/>'
+            )
+            if is_right:
+                parts.append(
+                    f'<text x="{b_left - 10:.1f}" y="{cy_b + 4.5:.1f}" text-anchor="end" '
+                    f'font-family="{font_mono}" font-size="13.5" font-weight="400" fill="{t["muted"]}">{b_label}</text>'
+                )
+                parts.append(
+                    f'<text x="{a_right + 10:.1f}" y="{cy_a + 4.5:.1f}" text-anchor="start" '
+                    f'font-family="{font_mono}" font-size="13.5" font-weight="500" fill="{col_txt}">{a_label}</text>'
+                )
+            else:
+                parts.append(
+                    f'<text x="{a_left - 10:.1f}" y="{cy_a + 4.5:.1f}" text-anchor="end" '
+                    f'font-family="{font_mono}" font-size="13.5" font-weight="500" fill="{col_txt}">{a_label}</text>'
+                )
+                parts.append(
+                    f'<text x="{b_right + 10:.1f}" y="{cy_b + 4.5:.1f}" text-anchor="start" '
+                    f'font-family="{font_mono}" font-size="13.5" font-weight="400" fill="{t["muted"]}">{b_label}</text>'
+                )
         else:
+            if is_right:
+                s_start = b_right + 3.0
+                s_end = a_left - 5.0
+                tip_x = a_left - 3.5
+                wing_x = tip_x - 6.5
+            else:
+                s_start = b_left - 3.0
+                s_end = a_right + 5.0
+                tip_x = a_right + 3.5
+                wing_x = tip_x + 6.5
+
             parts.append(
-                f'<text x="{a_left - 10:.1f}" y="{cy + 4.5:.1f}" text-anchor="end" '
-                f'font-family="{font_mono}" font-size="13.5" font-weight="500" fill="{col_txt}">{a_label}</text>'
+                f'<line x1="{s_start:.1f}" y1="{cy:.1f}" x2="{s_end:.1f}" y2="{cy:.1f}" '
+                f'stroke="{col}" stroke-width="2" stroke-linecap="round"/>'
             )
             parts.append(
-                f'<text x="{b_right + 10:.1f}" y="{cy + 4.5:.1f}" text-anchor="start" '
-                f'font-family="{font_mono}" font-size="13.5" font-weight="400" fill="{t["muted"]}">{b_label}</text>'
+                f'<polyline points="{wing_x:.1f},{cy - 4.2:.1f} {tip_x:.1f},{cy:.1f} {wing_x:.1f},{cy + 4.2:.1f}" '
+                f'fill="none" stroke="{col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
             )
+
+            # Baseline hollow bar (flat ground fill + muted ink stroke, zero tint/blur)
+            parts.append(
+                f'<rect x="{b_left:.1f}" y="{cy - half_h:.1f}" '
+                f'width="{b_right - b_left:.1f}" height="{2 * half_h:.1f}" '
+                f'rx="{rx}" fill="{t["base_fill"]}" stroke="{t["base_stroke"]}" stroke-width="1.75"/>'
+            )
+
+            # Intervention solid bar (flat ink/accent, zero neon halo)
+            parts.append(
+                f'<rect x="{a_left:.1f}" y="{cy - half_h:.1f}" '
+                f'width="{a_right - a_left:.1f}" height="{2 * half_h:.1f}" '
+                f'rx="{rx}" fill="{col}"/>'
+            )
+
+            # Direct endpoint labels (>= 13px Geist Mono, always outside bars -> zero collisions)
+            if is_right:
+                parts.append(
+                    f'<text x="{b_left - 10:.1f}" y="{cy + 4.5:.1f}" text-anchor="end" '
+                    f'font-family="{font_mono}" font-size="13.5" font-weight="400" fill="{t["muted"]}">{b_label}</text>'
+                )
+                parts.append(
+                    f'<text x="{a_right + 10:.1f}" y="{cy + 4.5:.1f}" text-anchor="start" '
+                    f'font-family="{font_mono}" font-size="13.5" font-weight="500" fill="{col_txt}">{a_label}</text>'
+                )
+            else:
+                parts.append(
+                    f'<text x="{a_left - 10:.1f}" y="{cy + 4.5:.1f}" text-anchor="end" '
+                    f'font-family="{font_mono}" font-size="13.5" font-weight="500" fill="{col_txt}">{a_label}</text>'
+                )
+                parts.append(
+                    f'<text x="{b_right + 10:.1f}" y="{cy + 4.5:.1f}" text-anchor="start" '
+                    f'font-family="{font_mono}" font-size="13.5" font-weight="400" fill="{t["muted"]}">{b_label}</text>'
+                )
 
     # Bottom hairline closing final row
     parts.append(f'<line x1="0" y1="{h}" x2="{w}" y2="{h}" stroke="{t["line"]}" stroke-width="1"/>')
@@ -586,7 +641,7 @@ def render_html(data: dict, theme_name: str) -> str:
         </div>
         <div class="note-col">
           <div class="note-head">No composite lift</div>
-          <div class="note-body">Arabic digits (Ling strict p=0.018), expert personas, and ### tool headers (1 model).</div>
+          <div class="note-body">Arabic digits (4 models; Ling strict p=0.018), expert personas (1 model), and ### tool headers (1 model).</div>
         </div>
       </div>
 

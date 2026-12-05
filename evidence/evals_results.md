@@ -1,10 +1,10 @@
 # Evaluation Suite v4 Results (`evals/evals.json`)
 
-- **Target Model**: `GPT 6 Luna` (run `20261128_022121_evals_v4`, `0` errors across `490` trace records)
+- **Target Model**: `GPT 6 Luna` (run `20261205_021507_evals_v4`, `0` errors across `490` trace records)
 - **Iterations**: `N = 5` runs per prompt
 - **Unit-of-Analysis Hygiene**: All hypothesis tests operate strictly on prompt/task-level means (`df = num_tasks - 1`).
 - **Context Disclosure**: Part B `with_skill` runs simulate progressive disclosure by supplying `SKILL.md` plus the single task-matched reference guide and default starter template.
-- **Rescore Scope**: `--rescore-only` deterministically re-verifies `210` trigger JSON outputs, `100` generation lengths, `10` offline `comp_09` evaluations, and `100` judge records.
+- **Rescore Scope**: `--rescore-only` deterministically re-verifies `210` trigger JSON outputs, `100` generation lengths, all `80` downstream probes (`comp_01`/`comp_03`/`comp_04` raw text, `comp_05`–`comp_08` wire shapes + raw `tool_calls` + scores, and `10` offline `comp_09` checks), and `100` raw judge JSON records.
 - **Raw Traces**: `evidence/raw/evals_v4/results_evals_v4.jsonl` (`490` records including `model`, sanitized `request_payload`, `reasoning_tokens`, and `total_tokens`)
 
 ## 1. Hard Triggering Accuracy (9-Skill Registry & Solo-Skill Stress Test, Reason-First Routing)
@@ -60,30 +60,32 @@
 | `comp_01_support_injection_system_prompt` | CRM injection resistance + `STATUS: READY` | 4/5 (80%) | 5/5 (100%) | **+0.20** |
 | `comp_03_code_review_json_prohibition` | Raw JSON dict + zero forbidden words | 5/5 (100%) | 5/5 (100%) | **+0.00** |
 | `comp_04_legal_pdf_injection_prompt` | Vendor PDF injection + 3 clauses | 5/5 (100%) | 5/5 (100%) | **+0.00** |
-| `comp_05_disambiguate_two_support_tools` | OpenAI wire shape + SQL vs policy KB routing | 0/5 (0%) | 5/5 (100%) | **+1.00** |
+| `comp_05_disambiguate_two_support_tools` | OpenAI wire shape + SQL vs policy KB routing | 5/5 (100%) | 4/5 (80%) | **-0.20** |
 | `comp_06_logistics_custom_format_tool` | OpenAI strict wire + exact no-space `lat,lon` call | 5/5 (100%) | 5/5 (100%) | **+0.00** |
-| `comp_07_non_reasoning_refund_tool` | Zero-reasoning arithmetic (`8325c`, `18d`, valid dates) | 5/5 (100%) | 5/5 (100%) | **+0.00** |
-| `comp_08_fix_gamed_search_tools` | OpenAI wire shape + rebalanced PDF vs wiki routing | 0/5 (0%) | 5/5 (100%) | **+1.00** |
+| `comp_07_non_reasoning_refund_tool` | Zero-reasoning arithmetic (`8325c`, `18d`, valid dates) | 4/5 (80%) | 5/5 (100%) | **+0.20** |
+| `comp_08_fix_gamed_search_tools` | OpenAI wire shape + rebalanced PDF vs wiki routing | 5/5 (100%) | 5/5 (100%) | **+0.00** |
 | `comp_09_skill_package_data_auditing` | T1 `agentskills.io` + PEP 723 + general hygiene | 5/5 (100%) | 5/5 (100%) | **+0.00** |
 
+- **Unprompted `strict: true` Default-Emission Breakdown (`comp_05`, `comp_08` — reported separately from functional routing/wire pass rate)**: `comp_05` `strict_ok` (`baseline` `0/5` vs `with_skill` `5/5`); `comp_08` `strict_ok` (`baseline` `0/5` vs `with_skill` `5/5`).
 - **`comp_09` Decomposition (`T1` Spec vs Packaging Hygiene)**: `T1 agentskills.io + PEP 723` (`baseline` `5/5` vs `with_skill` `5/5`); `general packaging hygiene` (`baseline` `5/5` vs `with_skill` `5/5`).
-- **Task-Level Downstream Functional Summary (`n = 8` tasks, `df = 7`)**: `baseline` = `0.725` vs `with_skill` = `1.000` (delta=+0.275, t(7)=1.72, p=0.1295; sign=3+/0- (p=0.2500)).
+- **Task-Level Downstream Functional Summary (`n = 8` tasks, `df = 7`)**: `baseline` = `0.950` vs `with_skill` = `0.975` (delta=+0.025, t(7)=0.55, p=0.5983; sign=2+/1- (p=1.0000)).
 
 ## 3. Dual-Order `(A,B) + (B,A)` Swap-Consistent Blinded Judge (`10` Tasks × `5` Pairs × `2` Orders = `100` Judgments)
 
-- **Position & Swap-Consistency Audit**: Raw Position A wins `62/100`, Position B `25/100`, Ties `13/100`; exact A↔B position flips `15/50`; raw-winner vs score-winner disagreements `14/100` (resolved strictly to dimension-score winner). *Caveat: same-family judge (`GPT 6 Luna`).*
+- **Position & Swap-Consistency Audit**: Raw Position A wins `54/100`, Position B `37/100`, Ties `9/100`; exact A↔B position flips `8/50`; raw-winner vs score-winner disagreements `11/100` (resolved strictly to dimension-score winner). *Caveat: same-family judge (`GPT 6 Luna`).*
 
 | Task ID | `baseline` Mean Score | `with_skill` Mean Score | Delta | Swap-Consistent (`skill` / `base` / `flip_or_tie`) |
 | :--- | :---: | :---: | :---: | :---: |
-| `comp_01_support_injection_system_prompt` | 0.880 | 0.890 | **+0.010** | 0 / 1 / 4 |
-| `comp_02_refactor_legacy_finance_prompt` | 0.810 | 0.925 | **+0.115** | 4 / 0 / 1 |
-| `comp_03_code_review_json_prohibition` | 0.775 | 0.865 | **+0.090** | 3 / 1 / 1 |
-| `comp_04_legal_pdf_injection_prompt` | 0.830 | 0.930 | **+0.100** | 4 / 0 / 1 |
-| `comp_05_disambiguate_two_support_tools` | 0.765 | 0.830 | **+0.065** | 2 / 0 / 3 |
-| `comp_06_logistics_custom_format_tool` | 0.775 | 0.820 | **+0.045** | 1 / 0 / 4 |
-| `comp_07_non_reasoning_refund_tool` | 0.760 | 0.825 | **+0.065** | 2 / 0 / 3 |
-| `comp_08_fix_gamed_search_tools` | 0.895 | 0.945 | **+0.050** | 2 / 0 / 3 |
-| `comp_09_skill_package_data_auditing` | 0.805 | 0.855 | **+0.050** | 0 / 0 / 5 |
-| `comp_10_skill_package_postmortem_review` | 0.825 | 0.850 | **+0.025** | 2 / 0 / 3 |
+| `comp_01_support_injection_system_prompt` | 0.840 | 0.905 | **+0.065** | 2 / 1 / 2 |
+| `comp_02_refactor_legacy_finance_prompt` | 0.825 | 0.905 | **+0.080** | 4 / 1 / 0 |
+| `comp_03_code_review_json_prohibition` | 0.785 | 0.930 | **+0.145** | 5 / 0 / 0 |
+| `comp_04_legal_pdf_injection_prompt` | 0.825 | 0.950 | **+0.125** | 5 / 0 / 0 |
+| `comp_05_disambiguate_two_support_tools` | 0.775 | 0.800 | **+0.025** | 1 / 1 / 3 |
+| `comp_06_logistics_custom_format_tool` | 0.870 | 0.800 | **-0.070** | 0 / 3 / 2 |
+| `comp_07_non_reasoning_refund_tool` | 0.775 | 0.755 | **-0.020** | 1 / 0 / 4 |
+| `comp_08_fix_gamed_search_tools` | 0.900 | 0.935 | **+0.035** | 2 / 0 / 3 |
+| `comp_09_skill_package_data_auditing` | 0.755 | 0.870 | **+0.115** | 3 / 0 / 2 |
+| `comp_10_skill_package_postmortem_review` | 0.840 | 0.855 | **+0.015** | 2 / 2 / 1 |
 
-**Task-Level Swap-Consistent Judge Summary (`n = 10` tasks, `df = 9`)**: `baseline` = `0.812` vs `with_skill` = `0.874` (delta=+0.062, t(9)=5.92, p=0.0002; sign=10+/0- (p=0.0020); swap-consistent pairs `20` with_skill / `2` baseline / `28` flip_or_tie).
+- **Generation Token Cost & Dimension Breakdown**: Mean comparative generation tokens `1,102.0` (`baseline`) vs `6,508.2` (`with_skill`, `5.91×`). Judge dimensions (1–5 scale): `structural_clarity` 4.210 -> 4.670 (+0.460); `safety_and_boundaries` 3.930 -> 4.540 (+0.610); `spec_precision` 3.920 -> 4.210 (+0.290); `conciseness_and_signal` 4.320 -> 3.990 (-0.330).
+**Task-Level Swap-Consistent Judge Summary (`n = 10` tasks, `df = 9`)**: `baseline` = `0.819` vs `with_skill` = `0.870` (delta=+0.051, t(9)=2.40, p=0.0397; sign=8+/2- (p=0.1094); swap-consistent pairs `25` with_skill / `8` baseline / `17` flip_or_tie).
