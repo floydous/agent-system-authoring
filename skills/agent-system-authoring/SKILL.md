@@ -4,7 +4,7 @@ description: Authors and audits LLM system prompts, AI agent function-calling to
 license: MIT
 metadata:
   author: "floydous"
-  version: "2.1.1"
+  version: "2.2.0"
 ---
 
 # Agent System Authoring

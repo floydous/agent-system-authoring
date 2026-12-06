@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/floydous/agent-system-authoring/actions/workflows/verify.yml"><img src="https://github.com/floydous/agent-system-authoring/actions/workflows/verify.yml/badge.svg" alt="Verify Skill & Recompute Evidence"></a>
   <a href="https://agentskills.io/specification"><img src="https://img.shields.io/badge/Agent%20Skills-spec%20compliant-2a78d6" alt="Agent Skills Spec"></a>
-  <a href="skills/agent-system-authoring/SKILL.md"><img src="https://img.shields.io/badge/version-v2.1.1-4c1" alt="Version v2.1.1"></a>
+  <a href="skills/agent-system-authoring/SKILL.md"><img src="https://img.shields.io/badge/version-v2.2.0-4c1" alt="Version v2.2.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT License"></a>
 </p>
 
@@ -50,8 +50,8 @@ npx skills add floydous/agent-system-authoring --list
 # Install globally across projects
 npx skills add floydous/agent-system-authoring -g
 
-# Pin to the v2.1.1 release tag
-npx skills add floydous/agent-system-authoring@v2.1.1
+# Pin to the v2.2.0 release tag
+npx skills add floydous/agent-system-authoring@v2.2.0
 ```
 
 </details>
