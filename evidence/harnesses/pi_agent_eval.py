@@ -1449,12 +1449,24 @@ TASKS: Dict[str, Dict[str, Any]] = {
 # ---------------------------------------------------------------------------
 
 
+def _extract_skill_name(skill_path: Path) -> str:
+    """Read frontmatter `name:` from SKILL.md, falling back to directory name."""
+    skill_md = skill_path / "SKILL.md"
+    if skill_md.is_file():
+        for line in skill_md.read_text(encoding="utf-8", errors="replace").splitlines()[:30]:
+            m = re.match(r"^\s*name:\s*['\"]?([a-z0-9-]+)['\"]?\s*$", line)
+            if m:
+                return m.group(1)
+    return skill_path.name
+
+
 def parse_pi_jsonl(stdout_text: str, skill_path: Optional[Path]) -> Dict[str, Any]:
     """Parse Pi v1.6.0 `--mode json` JSONL stream into clean telemetry."""
     turns = 0
     tool_calls: Dict[str, int] = {}
     read_paths: List[str] = []
     skill_read = False
+    skill_expanded_in_user = False
     refs_read: List[str] = []
     system_prompt_text = ""
     input_tokens = 0
@@ -1467,6 +1479,7 @@ def parse_pi_jsonl(stdout_text: str, skill_path: Optional[Path]) -> Dict[str, An
     aborted = False
 
     skill_norm = str(skill_path.resolve()).replace("\\", "/").lower() if skill_path else ""
+    skill_name = _extract_skill_name(skill_path) if skill_path else ""
 
     for line in stdout_text.splitlines():
         line = line.strip()
@@ -1486,7 +1499,11 @@ def parse_pi_jsonl(stdout_text: str, skill_path: Optional[Path]) -> Dict[str, An
         elif etype == "message_end":
             msg = ev.get("message") or {}
             role = msg.get("role")
-            if role == "system" and not system_prompt_text:
+            if role == "user" and skill_path is not None and not skill_expanded_in_user:
+                utxt = json.dumps(msg.get("content") or "", ensure_ascii=False)
+                if f'<skill name="{skill_name}"' in utxt or (skill_name and f'<skill name=\\"{skill_name}\\"' in utxt):
+                    skill_expanded_in_user = True
+            elif role == "system" and not system_prompt_text:
                 parts: List[str] = []
                 content = msg.get("content")
                 if isinstance(content, str) and content:
@@ -1557,6 +1574,7 @@ def parse_pi_jsonl(stdout_text: str, skill_path: Optional[Path]) -> Dict[str, An
         "tool_calls": tool_calls,
         "total_tool_calls": sum(tool_calls.values()),
         "skill_read": skill_read,
+        "skill_expanded_in_user": skill_expanded_in_user,
         "refs_read": sorted(set(refs_read)),
         "input_tokens": input_tokens,
         "output_tokens": output_tokens,
@@ -1628,12 +1646,14 @@ def run_one_eval(
     timeout: int,
     keep_work: bool = False,
     pi_version: str = "",
+    invoke_skill: bool = False,
 ) -> Dict[str, Any]:
     task = TASKS[task_id]
     work = Path(tempfile.mkdtemp(prefix=f"pi_eval_{task_id}_{variant_name}_r{run_idx}_"))
     task["builder"](work)
     pre_snap = _snapshot_workspace_text(work)
 
+    prompt_text = task["prompt"]
     cmd = [
         pi_exe,
         "-p",
@@ -1651,7 +1671,9 @@ def run_one_eval(
     ]
     if skill_path is not None:
         cmd.extend(["--skill", str(skill_path.resolve())])
-    cmd.extend(["--", task["prompt"]])
+        if invoke_skill:
+            prompt_text = f"/skill:{_extract_skill_name(skill_path)} {prompt_text}"
+    cmd.extend(["--", prompt_text])
 
     t0 = time.time()
     agent_error: Optional[str] = None
@@ -1705,6 +1727,7 @@ def run_one_eval(
         "variant": variant_name,
         "skill_path": rel_skill,
         "skill_sha256": _hash_skill_dir(skill_path),
+        "skill_invoked": bool(invoke_skill and skill_path is not None),
         "pi_version": pi_version or _detect_pi_version(pi_exe),
         "run_idx": run_idx,
         "model": model,
@@ -1776,13 +1799,43 @@ def print_summary(records: List[Dict[str, Any]], task_ids: List[str], variant_na
                     print(f"    run {r['run_idx']} ALL PASSED | refs_read={r['refs_read']} | iso={r['isolation_ok']}")
 
 
+def parse_variant_specs(
+    variant_specs: List[str], invoke_all_skills: bool = False
+) -> List[Tuple[str, Optional[Path], bool]]:
+    """Parse repeatable --variant NAME=[invoke:]PATH_OR_NONE specifications."""
+    variants: List[Tuple[str, Optional[Path], bool]] = []
+    for spec in variant_specs:
+        name, sep, raw_path = spec.partition("=")
+        if not sep or not name:
+            sys.exit(f"Invalid --variant '{spec}', expected NAME=[invoke:]PATH_OR_NONE")
+        explicit_invoke = False
+        if raw_path.startswith("invoke:"):
+            explicit_invoke = True
+            raw_path = raw_path[len("invoke:"):]
+        if raw_path.lower() in ("none", "null", ""):
+            if explicit_invoke:
+                sys.exit(f"Variant '{name}' cannot use 'invoke:' with none/empty skill path")
+            variants.append((name, None, False))
+        else:
+            p = Path(raw_path).resolve()
+            if not (p / "SKILL.md").is_file():
+                sys.exit(f"Variant '{name}' missing SKILL.md at {p}")
+            variants.append((name, p, explicit_invoke or invoke_all_skills))
+    return variants
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument(
         "--variant",
         action="append",
-        metavar="NAME=PATH_OR_NONE",
-        help="Variant spec (repeatable), e.g. baseline=none --variant skill=skills/agent-system-authoring",
+        metavar="NAME=[invoke:]PATH_OR_NONE",
+        help="Variant spec (repeatable), e.g. baseline=none --variant with_skill=skills/agent-system-authoring --variant invoked_skill=invoke:skills/agent-system-authoring",
+    )
+    ap.add_argument(
+        "--invoke-skill",
+        action="store_true",
+        help="Explicitly invoke /skill:<name> in the prompt for all non-baseline skill variants (alternative to per-variant invoke: prefix)",
     )
     ap.add_argument("--task", action="append", choices=sorted(TASKS.keys()), help="Task id(s) to run (default: all)")
     ap.add_argument("--runs", type=int, default=1, help="Number of independent runs per (task, variant)")
@@ -1811,23 +1864,12 @@ def main() -> int:
         "baseline=none",
         f"with_skill={DEFAULT_SKILL_DIR}",
     ]
-    variants: List[Tuple[str, Optional[Path]]] = []
-    for spec in variant_specs:
-        name, sep, raw_path = spec.partition("=")
-        if not sep or not name:
-            sys.exit(f"Invalid --variant '{spec}', expected NAME=PATH_OR_NONE")
-        if raw_path.lower() in ("none", "null", ""):
-            variants.append((name, None))
-        else:
-            p = Path(raw_path).resolve()
-            if not (p / "SKILL.md").is_file():
-                sys.exit(f"Variant '{name}' missing SKILL.md at {p}")
-            variants.append((name, p))
+    variants = parse_variant_specs(variant_specs, invoke_all_skills=args.invoke_skill)
 
     jobs = [
-        (tid, vname, spath, ridx)
+        (tid, vname, spath, inv, ridx)
         for tid in selected_tasks
-        for vname, spath in variants
+        for vname, spath, inv in variants
         for ridx in range(1, args.runs + 1)
     ]
     print(
@@ -1853,17 +1895,20 @@ def main() -> int:
                 args.timeout,
                 args.keep_work,
                 pi_ver,
+                inv,
             ): (tid, vname, ridx)
-            for tid, vname, spath, ridx in jobs
+            for tid, vname, spath, inv, ridx in jobs
         }
         for fut in concurrent.futures.as_completed(fut_map):
             rec = fut.result()
             records.append(rec)
+            inv_tag = f" expanded={rec['skill_expanded_in_user']}" if rec.get("skill_invoked") else ""
+            err_tag = f" ERR={rec['agent_error']}" if rec.get("agent_error") else ""
             print(
                 f"  DONE {rec['task_id']} [{rec['variant']} r{rec['run_idx']}]: "
                 f"{rec['passed_checks']}/{rec['total_checks']} strict={rec['strict_pass']} "
-                f"turns={rec['turns']} tools={rec['total_tool_calls']} skill_read={rec['skill_read']} "
-                f"iso={rec['isolation_ok']} tok={rec['total_tokens']} {rec['wall_seconds']}s",
+                f"turns={rec['turns']} tools={rec['total_tool_calls']} skill_read={rec['skill_read']}"
+                f"{inv_tag} iso={rec['isolation_ok']} tok={rec['total_tokens']} {rec['wall_seconds']}s{err_tag}",
                 flush=True,
             )
 

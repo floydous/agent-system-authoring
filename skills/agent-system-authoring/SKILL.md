@@ -1,6 +1,6 @@
 ---
 name: agent-system-authoring
-description: Authors and audits LLM system prompts, AI agent function-calling tool definitions (OpenAI, Anthropic, Gemini), and portable Agent Skill packages. Use when writing, refactoring, evaluating, or troubleshooting bot behavioral rules, prompt-injection boundaries, word exclusions, LLM tool-calling arguments or descriptions, or reusable Agent Skill folders—even in plain language without jargon. Do not use for general HTTP/REST API specs, app-config schemas, or application code.
+description: Authors and audits LLM system prompts, repository agent guidelines (AGENTS.md, CLAUDE.md), AI agent and MCP server/tool definitions (OpenAI, Anthropic, Gemini), and portable Agent Skill packages. Use when writing, refactoring, evaluating, or troubleshooting bot behavioral rules, MCP server instructions, prompt-injection boundaries, word exclusions, LLM tool-calling arguments or descriptions, or reusable Agent Skill folders—even in plain language without jargon. Do not use for end-user READMEs, general HTTP/REST API specs, app-config schemas, or application code.
 license: MIT
 metadata:
   author: "floydous"

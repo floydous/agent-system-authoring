@@ -720,6 +720,42 @@ class TestPiAgentEvalIntegrity(unittest.TestCase):
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
+    def test_pi_invoke_skill_variant_parsing_and_user_expansion_telemetry(self) -> None:
+        import pi_agent_eval as pe
+
+        specs = [
+            "baseline=none",
+            f"with_skill={SKILL_ROOT}",
+            f"invoked_skill=invoke:{SKILL_ROOT}",
+        ]
+        parsed = pe.parse_variant_specs(specs, invoke_all_skills=False)
+        self.assertEqual([(n, p is not None, inv) for n, p, inv in parsed], [
+            ("baseline", False, False),
+            ("with_skill", True, False),
+            ("invoked_skill", True, True),
+        ])
+
+        parsed_all = pe.parse_variant_specs(specs[:2], invoke_all_skills=True)
+        self.assertEqual([(n, inv) for n, _, inv in parsed_all], [("baseline", False), ("with_skill", True)])
+
+        with self.assertRaises(SystemExit):
+            pe.parse_variant_specs(["bad=invoke:none"])
+
+        fake_jsonl = "\n".join([
+            json.dumps({
+                "type": "message_end",
+                "message": {"role": "system", "content": "<available_skills>agent-system-authoring</available_skills>"},
+            }),
+            json.dumps({
+                "type": "message_end",
+                "message": {"role": "user", "content": [{"type": "text", "text": '<skill name="agent-system-authoring" location="SKILL.md">body</skill>'}]},
+            }),
+        ])
+        tel = pe.parse_pi_jsonl(fake_jsonl, SKILL_ROOT)
+        self.assertTrue(tel["skill_expanded_in_user"])
+        self.assertTrue(tel["isolation_ok"])
+        self.assertFalse(tel["skill_read"])
+
 
 class TestPhaseABCAndOfflineVerification(unittest.TestCase):
     def test_phase_a_traces_inventory_and_integrity(self) -> None:

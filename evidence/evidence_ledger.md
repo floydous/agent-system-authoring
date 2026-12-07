@@ -15,9 +15,9 @@ This ledger indexes all 28 authoring rule IDs (`R-SYS-01`–`R-SYS-10`, `R-TOOL-
 - **Unverified / Unsupported**: Quantitative claims or mechanisms lacking retrieved primary-source support are removed from rules and cataloged in [unverified_hypotheses.md](unverified_hypotheses.md).
 
 ## Verification Metadata
-- **Audit & Source Verification Date**: 2026-12-05 (synced with [source_checks.md](source_checks.md))
+- **Audit & Source Verification Date**: 2026-12-07 (synced with [source_checks.md](source_checks.md))
 - **Current Frontier Models (Unvalidated by Cited Papers or Our Harness)**: Gemini 4 Hydrogen, Claude Fable 5.2, Claude Opus 5.5, GPT 6.2 Astra.
-- **Target Empirical Models**: `GPT 6 Luna` (`4,378` benchmark records + `490` Eval v4 + `135` Pi sessions [`134/135` completed, `1` `360s` timeout]), `Particle-1` (`950`), `Nemotron 3.5 Lightning` (`1,190`), and `Ling 3.2 Flash` (`1,510`) = **`8,028` total benchmark records** (`0` errors in Phases B–G, `H-08`, and Eval v4; router slugs documented in [source_checks.md](source_checks.md)).
+- **Target Empirical Models**: `GPT 6 Luna` (`4,378` benchmark records + `490` Eval v4 + `175` Pi sessions [`174/175` completed, `1` historical `360s` timeout]), `Particle-1` (`950`), `Nemotron 3.5 Lightning` (`1,190`), and `Ling 3.2 Flash` (`1,510`) = **`8,028` total mechanism benchmark records** (`0` errors in Phases B–G, `H-08`, and Eval v4), plus **`180` cross-model 3-arm Pi sessions** (`60` `Nemotron 3.5 Super VL 120B-A12B NVFP4` + `60` `Poolside Laguna XS 2.1 33B-A3B` + `60` `Nemotron 3 Ultra 550B-A55B NVFP4`, **`355` total Pi sessions** across 4 models; router slugs documented in [source_checks.md](source_checks.md)).
 - **Registered Rule IDs**: 28 (`R-SYS-01`–`R-SYS-10`, `R-TOOL-01`–`R-TOOL-12` including `R-TOOL-09` merged into `R-TOOL-03`, `R-SKILL-01`–`R-SKILL-06`), plus `v2.1.1` `Project convention` portability, anti-overfitting, and single-owner caveat-placement directives documented under `R-SYS-01` and `R-TOOL-03` (evaluated in `artifact_generalization_portability` Pi A/B runs).
 
 ---
