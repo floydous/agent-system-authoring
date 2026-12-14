@@ -115,7 +115,7 @@ When a skill instructs agents to invoke bundled scripts or an external CLI, stal
 Single-turn completions measure prompt quality, not multi-turn tool execution. For workflow-heavy skills, add an A/B harness that runs two skill directories (`--variant current=...` vs. `--variant draft=...`) inside fresh temporary fixture copies using a headless coding agent:
 - **Deterministic Grading**: Score each run strictly by running an objective verifier/gate (`exit code 0`) on the workspace the agent produced — not by what the agent claims in its final message.
 - **Efficiency Telemetry**: Log pass rate alongside **turns**, **wall-clock seconds**, and **token / USD cost** across `N >= 5` runs (`R-SYS-10`), since wording edits often change turn count and cost even when pass rates tie.
-- **Per-Process Runner Isolation**: Isolate each A/B subprocess via the agent runner's isolation flags (e.g., `--no-skills` with an explicit `--skill <path>` for the candidate arm) or a clean temporary config directory / container so baseline and candidate arms cannot silently load unrelated global installs; never modify or remove the user's existing global skill installations.
+- **Skill-Load Isolation**: Prevent baseline and candidate A/B arms from silently loading an ambient user-level copy of the skill—via runner isolation flags (e.g., `--no-skills` with explicit `--skill <path>`), a clean temporary config directory, or by disabling/removing the global copy during the eval run.
 
 ---
 
@@ -126,4 +126,4 @@ Single-turn completions measure prompt quality, not multi-turn tool execution. F
 4. Confirm operational clarity: mode routing (if multi-mode), inspect-first fact gathering, explicit stop gates, anti-shortcut invariants, stall circuit breaker, and objective done criteria (`Project convention`).
 5. Confirm every script declares PEP 723 metadata (`R-SKILL-06`, `T1`) and uses UTF-8 / `pathlib.Path`, and verify referenced CLI flags match actual `--help` / parser definitions.
 6. Remove all secrets, `__pycache__/`, `.pytest_cache/`, and `mock_*` files (`R-SKILL-05`, `Project convention`).
-7. Run `python -B <skill-dir>/scripts/verify_skill.py --generic <target-skill-dir>` (exit code `0`) and confirm `evals/evals.json` validity (and isolate headless agent A/B runs per-process via runner flags or a clean temp config dir).
+7. Run `python -B <skill-dir>/scripts/verify_skill.py --generic <target-skill-dir>` (exit code `0`) and confirm `evals/evals.json` validity (and isolate ambient global skill copies before running headless agent A/B evals).

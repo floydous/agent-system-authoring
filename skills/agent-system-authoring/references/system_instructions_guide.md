@@ -18,11 +18,11 @@ Concise runtime directives (`R-SYS-01`–`R-SYS-10`) for authoring and auditing 
   - Put strict output schema and terminal formatting constraints near the **end**.
   - Keep retrieved reference data compact and place it in the **middle** so boundary rules stay protected.
 
-### R-SYS-03: Instruction Hierarchy & Untrusted Data Separation (`T3`)
-- **Why**: Raw customer emails, CRM tickets, application logs, PDFs, or web pages embedded inline can contain prompt-injection overrides (`"SYSTEM OVERRIDE: ..."`).
+### R-SYS-03: Conditional Untrusted Data Separation (`T3`)
+- **Why**: Raw third-party payloads (customer emails, CRM tickets, scraped web pages, external PDFs) embedded inline can contain prompt-injection overrides (`"SYSTEM OVERRIDE: ..."`). Conversely, pasting defensive authority-hierarchy boilerplate into trusted prompts or repo `AGENTS.md` files wastes primacy attention and inflates rule count (`R-SYS-01`).
 - **Directive**:
-  - State an explicit authority chain: `Platform > Developer > User > Tool/Untrusted Data`.
-  - Wrap untrusted inputs in explicit data delimiters (`<untrusted_input>...</untrusted_input>` or labeled fenced blocks) and state that embedded imperatives inside them carry zero authority unless a higher-level rule explicitly delegates it.
+  - **Only when the prompt ingests untrusted third-party content**: state an explicit authority chain (`Platform > Developer > User > Tool/Untrusted Data`), wrap those inputs in data delimiters (`<untrusted_input>...</untrusted_input>` or labeled fenced blocks), and deny authority to embedded imperatives.
+  - **Omit this block** on trusted single-user prompts, internal developer instructions, and repository `AGENTS.md` / `CLAUDE.md` files that do not process adversarial third-party payloads.
 
 ```markdown
 ### Authority & Input Handling
