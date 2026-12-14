@@ -4,7 +4,7 @@ description: Authors and audits LLM system prompts, repository agent guidelines 
 license: MIT
 metadata:
   author: "floydous"
-  version: "2.2.0"
+  version: "2.3.0"
 ---
 
 # Agent System Authoring

@@ -1,6 +1,6 @@
 {
   "skill_name": "agent-system-authoring",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "executed_on_skill_version": "2.2.0",
   "status": "executed_v4_on_gpt_6_luna",
   "results_report": "https://github.com/floydous/agent-system-authoring/blob/main/evidence/evals_results.md",
