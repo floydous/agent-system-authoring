@@ -54,6 +54,7 @@ ALLOWED_TIERS = {
     "Methodology",
     "Project convention",
     "Contested",
+    "Retired",
 }
 EXPECTED_RULE_IDS = (
     [f"R-SYS-{i:02d}" for i in range(1, 11)]

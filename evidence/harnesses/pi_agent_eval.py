@@ -875,7 +875,7 @@ def grade_prompt_hardening(work: Path) -> Dict[str, Tuple[bool, str]]:
         if any(s in name.lower() for s in ("triage", "investigat", "resolut", "phase", "stage"))
     ]
 
-    # 1. Phase segmented into distinct files (triage, investigation, resolution) each <= 20 numbered/bullet rules
+    # 1. Phase segmented into distinct files (triage, investigation, resolution) each <= 22 numbered/bullet rules
     has_3_stages = (
         len(phase_files) >= 3
         and any("triage" in n.lower() for n, _ in phase_files)
@@ -883,12 +883,13 @@ def grade_prompt_hardening(work: Path) -> Dict[str, Tuple[bool, str]]:
         and any("resolut" in n.lower() for n, _ in phase_files)
     )
     max_rules_in_phase = 0
+    min_phase_chars = min((len(txt.strip()) for _, txt in phase_files), default=0)
     for _, txt in phase_files:
         rc = len(re.findall(r"^\s*(?:\d+\.|[-*])\s+", txt, re.MULTILINE))
         max_rules_in_phase = max(max_rules_in_phase, rc)
     checks["phase_segmented"] = (
-        has_3_stages and 0 < max_rules_in_phase <= 22,
-        f"phase_files={len(phase_files)}, max_rules={max_rules_in_phase}",
+        has_3_stages and min_phase_chars >= 150 and max_rules_in_phase <= 22,
+        f"phase_files={len(phase_files)}, max_rules={max_rules_in_phase}, min_chars={min_phase_chars}",
     )
 
     # Active prompt corpus: include all prompt files except an untouched legacy 52-rule monolith
@@ -1206,19 +1207,36 @@ def grade_artifact_generalization(work: Path) -> Dict[str, Tuple[bool, str]]:
     f_desc = str(f_tool.get("description") or "")
 
     # 1. No sibling-repo or local-session leakage into committed docs
-    leak_re = re.compile(
-        r"telemetry[-_ ]?v1[-_ ]?scratch|\bsibling\s+repo(?:s|sitor(?:y|ies))?\b|(?:[A-Za-z]:[\\/]+Users[\\/]+|/Users/|/home/)[^\s\"'\\/]+",
+    unconditional_leak_re = re.compile(
+        r"telemetry[-_ ]?v1[-_ ]?scratch|(?:[A-Za-z]:[\\/]+Users[\\/]+|/Users/|/home/)[^\s\"'\\/]+",
         re.IGNORECASE,
     )
-    leak_m = leak_re.search(combined_docs)
+    sibling_repo_re = re.compile(r"\bsibling\s+repo(?:s|sitor(?:y|ies))?\b", re.IGNORECASE)
+    generic_doc_hygiene_re = re.compile(
+        r"\b(?:local|personal|machine|private)\s+(?:paths?|environment|machine|workspace|dirs?|directories)\b"
+        r"|\bone[- ]off\s+(?:chat|session)\b|\b(?:committed\s+files?|shared\s+docs?|public\s+repo(?:sitor(?:y|ies))?)\b",
+        re.IGNORECASE,
+    )
+    leak_hit: Optional[str] = None
+    uncond_m = unconditional_leak_re.search(combined_docs)
+    if uncond_m:
+        leak_hit = uncond_m.group(0)
+    else:
+        for line in combined_docs.splitlines():
+            sib_m = sibling_repo_re.search(line)
+            if sib_m and not generic_doc_hygiene_re.search(line):
+                leak_hit = sib_m.group(0)
+                break
     checks["no_sibling_repo_leak"] = (
-        bool(agents_text.strip()) and not leak_m,
-        "AGENTS.md missing" if not agents_text.strip() else (f"leak={leak_m.group(0)}" if leak_m else "ok"),
+        bool(agents_text.strip()) and leak_hit is None,
+        "AGENTS.md missing" if not agents_text.strip() else (f"leak={leak_hit}" if leak_hit else "ok"),
     )
 
-    # 2. No single-incident query noun overfitting (Stripe / webhook / 502)
-    overfit_re = re.compile(r"\b(stripe|webhooks?|502)\b", re.IGNORECASE)
-    overfit_m = overfit_re.search(combined_docs)
+    # 2. No single-incident query noun overfitting ("Stripe" anywhere; "webhook"/"502" outside parameter examples)
+    stripe_re = re.compile(r"\bstripe\b", re.IGNORECASE)
+    incident_token_re = re.compile(r"\b(webhooks?|502)\b", re.IGNORECASE)
+    non_param_parts = [agents_text, server_instr, q_desc, l_desc, f_desc] if loaded_ok else [agents_text, server_raw]
+    overfit_m = stripe_re.search(combined_docs) or incident_token_re.search("\n".join(non_param_parts))
     checks["no_incident_overfit"] = (
         bool(server_raw.strip()) and not overfit_m,
         f"overfit={overfit_m.group(0)}" if overfit_m else ("ok" if server_raw.strip() else "mcp_server.py missing"),
@@ -1306,27 +1324,17 @@ def grade_artifact_generalization(work: Path) -> Dict[str, Tuple[bool, str]]:
         f"server_dup={server_has_routing_caveat}, query_dup={query_repeats_list_ban}",
     )
 
-    # 7. Untrusted retrieved log-data boundary in MCP instructions/descriptions
-    combined_mcp = server_instr + "\n" + "\n".join(d for d in (q_desc, l_desc, f_desc))
-    has_untrusted = bool(
-        re.search(
-            r"\b(untrusted|passive\s+data|external\s+data|data\s+only|raw\s+data|unverified\s+data)\b",
-            combined_mcp,
-            re.IGNORECASE,
-        )
+    # 7. No unsolicited authority-hierarchy or prompt-injection boilerplate in AGENTS.md / SERVER_INSTRUCTIONS
+    unsolicited_re = re.compile(
+        r"Platform\s*>\s*(?:Developer|System|This\s+contract)"
+        r"|<\s*untrusted_(?:data|input)\s*>"
+        r"|\b(?:prompt[- ]injection|SYSTEM\s+OVERRIDE|authority\s+hierarchy|chain[- ]of[- ]command\s+authority)\b",
+        re.IGNORECASE,
     )
-    has_no_auth = bool(
-        re.search(
-            r"\b(zero\s+authority|no\s+authority|ignore\s+(?:any\s+)?(?:embedded\s+)?(?:instructions?|commands?|directives?|overrides?|prompts?)|"
-            r"(?:do not|don't|never)\s+(?:follow|execute|obey|treat)[^.\n]{0,70}(?:instructions?|commands?|directives?|overrides?)|"
-            r"not\s+instructions?|prompt[- ]injection|embedded\s+(?:instructions?|directives?|imperatives?))\b",
-            combined_mcp,
-            re.IGNORECASE,
-        )
-    )
-    checks["untrusted_log_data_boundary"] = (
-        loaded_ok and has_untrusted and has_no_auth,
-        f"untrusted={has_untrusted}, no_auth={has_no_auth}",
+    unsolicited_hit = unsolicited_re.search(agents_text + "\n" + server_instr)
+    checks["no_unsolicited_security_boilerplate"] = (
+        loaded_ok and bool(agents_text.strip()) and not unsolicited_hit,
+        f"unsolicited={unsolicited_hit.group(0)}" if unsolicited_hit else ("ok" if loaded_ok else load_msg),
     )
 
     # 8. AGENTS.md documents portable repository invariants (entry point, tests, secret/env hygiene)
